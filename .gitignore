@@ -1,0 +1,8 @@
+*.log
+*.pre-*
+*.err.txt
+*.out.txt
+crashdumps/
+mock-stop*.flag
+hosts.pre-livetv
+Thumbs.db

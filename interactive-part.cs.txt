@@ -1,0 +1,129 @@
+
+    static bool InteractiveMode = false;
+    static Form ViewForm; static Panel ViewPanel; static Label StatusLabel;
+
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+
+    static void SendRemote(string key)
+    {
+        if (key == "UI.WatchTV") DispatchEventName("UI.WatchTV"); else DispatchRemoteKey(key);
+        if (StatusLabel != null) StatusLabel.Text = "Sent: " + key + "   " + DateTime.Now.ToString("h:mm:ss tt");
+        if (ViewPanel != null) ViewPanel.Focus();
+    }
+
+    static string MapKey(Keys k)
+    {
+        switch (k)
+        {
+            case Keys.G: case Keys.F1: return "guide";
+            case Keys.M: case Keys.Home: return "menu";
+            case Keys.Up: return "up";
+            case Keys.Down: return "down";
+            case Keys.Left: return "left";
+            case Keys.Right: return "right";
+            case Keys.Enter: return "enter";
+            case Keys.Back: case Keys.Escape: return "back";
+            case Keys.I: return "info";
+            case Keys.PageUp: return "channelup";
+            case Keys.PageDown: return "channeldown";
+            case Keys.O: return "options";
+            case Keys.E: return "UI.WatchTV";
+        }
+        if (k >= Keys.D0 && k <= Keys.D9) return ((int)(k - Keys.D0)).ToString();
+        if (k >= Keys.NumPad0 && k <= Keys.NumPad9) return ((int)(k - Keys.NumPad0)).ToString();
+        return null;
+    }
+
+    static Button MkButton(string text, string key, int x, ref int y)
+    {
+        Button b = new Button();
+        b.Text = text; b.Tag = key;
+        b.SetBounds(x, y, 118, 34);
+        b.FlatStyle = FlatStyle.System;
+        b.TabStop = false;
+        b.Click += delegate(object s, EventArgs e) { SendRemote((string)((Button)s).Tag); };
+        y += 40;
+        return b;
+    }
+
+    static void RunInteractive(Thread client)
+    {
+        Application.EnableVisualStyles();
+        ViewForm = new Form();
+        ViewForm.Text = "Mediaroom Desktop";
+        ViewForm.ClientSize = new Size(1280 + 140, 720);
+        ViewForm.StartPosition = FormStartPosition.CenterScreen;
+        ViewForm.KeyPreview = true;
+        ViewForm.BackColor = Color.Black;
+
+        ViewPanel = new Panel();
+        ViewPanel.SetBounds(0, 0, 1280, 720);
+        ViewPanel.BackColor = Color.Black;
+        ViewPanel.TabStop = true;
+        ViewForm.Controls.Add(ViewPanel);
+
+        Panel bar = new Panel();
+        bar.SetBounds(1280, 0, 140, 720);
+        bar.BackColor = Color.FromArgb(32, 32, 32);
+        ViewForm.Controls.Add(bar);
+        int y = 10;
+        string[,] btns = new string[,] { { "Guide (G)", "guide" }, { "Menu (M)", "menu" }, { "Up", "up" }, { "Down", "down" }, { "Left", "left" }, { "Right", "right" }, { "OK (Enter)", "enter" }, { "Back (Esc)", "back" }, { "Info (I)", "info" }, { "Ch + (PgUp)", "channelup" }, { "Ch - (PgDn)", "channeldown" }, { "Exit to TV", "UI.WatchTV" } };
+        for (int i = 0; i < btns.GetLength(0); i++) bar.Controls.Add(MkButton(btns[i, 0], btns[i, 1], 11, ref y));
+
+        StatusLabel = new Label();
+        StatusLabel.SetBounds(6, y + 6, 130, 80);
+        StatusLabel.ForeColor = Color.Gainsboro;
+        StatusLabel.Text = "Keys: G guide, M menu, arrows, Enter OK, Esc back";
+        bar.Controls.Add(StatusLabel);
+
+        ContextMenuStrip cm = new ContextMenuStrip();
+        string[,] ctx = new string[,] { { "Guide", "guide" }, { "Menu", "menu" }, { "OK", "enter" }, { "Back", "back" }, { "Info", "info" }, { "Channel +", "channelup" }, { "Channel -", "channeldown" }, { "Exit to TV", "UI.WatchTV" } };
+        for (int i = 0; i < ctx.GetLength(0); i++)
+        {
+            ToolStripMenuItem mi = new ToolStripMenuItem(ctx[i, 0]);
+            mi.Tag = ctx[i, 1];
+            mi.Click += delegate(object s, EventArgs e) { SendRemote((string)((ToolStripMenuItem)s).Tag); };
+            cm.Items.Add(mi);
+        }
+        ViewPanel.ContextMenuStrip = cm;
+
+        ViewForm.KeyDown += delegate(object s, KeyEventArgs e)
+        {
+            string key = MapKey(e.KeyCode);
+            if (key != null) { SendRemote(key); e.Handled = true; e.SuppressKeyPress = true; }
+        };
+        ViewPanel.MouseDown += delegate(object s, MouseEventArgs e) { ViewPanel.Focus(); if (e.Button == MouseButtons.Left) SendRemote("enter"); };
+        ViewPanel.MouseWheel += delegate(object s, MouseEventArgs e) { SendRemote(e.Delta > 0 ? "up" : "down"); };
+        ViewPanel.MouseEnter += delegate(object s, EventArgs e) { ViewPanel.Focus(); };
+
+        System.Windows.Forms.Timer tmr = new System.Windows.Forms.Timer();
+        tmr.Interval = 500;
+        tmr.Tick += delegate(object s, EventArgs e)
+        {
+            DrainNative();
+            InjectKeys();
+            IntPtr h = FindClientWnd();
+            if (h != IntPtr.Zero && IsWindowVisible(h)) ShowWindow(h, 0);
+            if (!client.IsAlive) { Log("INTERACTIVE client thread ended"); ViewForm.Close(); }
+        };
+        tmr.Start();
+        ViewForm.Shown += delegate(object s, EventArgs e) { ViewPanel.Focus(); Log("INTERACTIVE window shown"); };
+        ViewForm.FormClosed += delegate(object s, FormClosedEventArgs e) { Log("INTERACTIVE form closed"); };
+        Application.Run(ViewForm);
+    }
+
+    static void DispatchEventName(string name)
+    {
+        try
+        {
+            Assembly core = CoreAsm();
+            Type qtT = core.GetType("qt"); Type ac1T = core.GetType("ac1");
+            ConstructorInfo ctor = qtT.GetConstructor(new Type[] { typeof(string) });
+            MethodInfo k = ac1T.GetMethod("k", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static, null, new Type[] { qtT }, null);
+            object ev = ctor.Invoke(new object[] { name });
+            k.Invoke(null, new object[] { ev });
+            Log("INPROCDISPATCH event " + name + " ok");
+        }
+        catch (Exception ex) { Log("INPROCDISPATCH event " + name + " ERR " + ex.Message); }
+    }

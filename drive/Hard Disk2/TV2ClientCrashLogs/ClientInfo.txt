@@ -1,0 +1,11 @@
+﻿BuildFlavor: RELEASE
+ClientID: 00000000-0000-0000-0000-00000000d35c
+ProjectName:  ce_sdk_client_release_bcm7405
+BuildVersion: 65535.65535.65535.24
+BootTime: 12/20/2026 4:42:18 AM
+Service: http://sms:18080/sms
+IP Address: fe80::366:abf1:7bdb:a08b%6
+IP Address: fe80::7200:c954:8b00:227a%12
+IP Address: 192.168.1.161
+IP Address: 192.168.1.162
+BuildNumber: 65535.65535.65535.24

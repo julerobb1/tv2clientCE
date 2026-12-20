@@ -1,0 +1,31 @@
+LIBRARY coredll
+EXPORTS
+    AddFontResource = gdi32.AddFontResourceW
+    BitBlt = gdi32.BitBlt
+    CreateCompatibleDC = gdi32.CreateCompatibleDC
+    CreateDIBSection = gdi32.CreateDIBSection
+    CryptAcquireContextW = advapi32.CryptAcquireContextW
+    CryptDestroyKey = advapi32.CryptDestroyKey
+    CryptExportKey = advapi32.CryptExportKey
+    CryptGenKey = advapi32.CryptGenKey
+    CryptGenRandom = advapi32.CryptGenRandom
+    CryptGetUserKey = advapi32.CryptGetUserKey
+    CryptImportKey = advapi32.CryptImportKey
+    CryptReleaseContext = advapi32.CryptReleaseContext
+    DeleteDC = gdi32.DeleteDC
+    DeleteObject = gdi32.DeleteObject
+    GetDC = user32.GetDC
+    GetIdleTime
+    GetThreadTimes = kernel32.GetThreadTimes
+    GetTimeZoneInformation = stub_GetTimeZoneInformation
+    GlobalMemoryStatus = kernel32.GlobalMemoryStatus
+    LocalAlloc = kernel32.LocalAlloc
+    LocalFree = kernel32.LocalFree
+    PostMessage = user32.PostMessageW
+    ProfileStart
+    ProfileStop
+    ReleaseDC = user32.ReleaseDC
+    RemoveFontResource = gdi32.RemoveFontResourceW
+    SelectObject = gdi32.SelectObject
+    VirtualQuery = kernel32.VirtualQuery
+

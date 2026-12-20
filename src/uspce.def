@@ -1,0 +1,4 @@
+LIBRARY uspce.dll
+EXPORTS
+    ScriptIsComplex=usp10.ScriptIsComplex
+
