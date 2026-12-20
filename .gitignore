@@ -6,3 +6,7 @@ crashdumps/
 mock-stop*.flag
 hosts.pre-livetv
 Thumbs.db
+auth/*.pem
+auth/*priv*
+auth/keys*.tgz
+auth/pre-fix/
