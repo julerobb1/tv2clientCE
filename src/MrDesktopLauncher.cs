@@ -707,6 +707,10 @@ internal static class MrDesktopLauncher
         case Keys.R: return "record";
         case Keys.D: return "recordings";
             case Keys.E: return "UI.WatchTV";
+            case Keys.P: case Keys.Space: return "mr-pause";
+            case Keys.F9: case Keys.Add: case Keys.Oemplus: return "mr-volup";
+            case Keys.F8: case Keys.Subtract: case Keys.OemMinus: return "mr-voldown";
+            case Keys.F10: return "mr-mute";
         }
         if (k >= Keys.D0 && k <= Keys.D9) return ((int)(k - Keys.D0)).ToString();
         if (k >= Keys.NumPad0 && k <= Keys.NumPad9) return ((int)(k - Keys.NumPad0)).ToString();
@@ -770,6 +774,7 @@ internal static class MrDesktopLauncher
         {
             string key = MapKey(e.KeyCode);
             if (key == "record") { RecToggle(); e.Handled = true; e.SuppressKeyPress = true; }
+            else if (key != null && key.StartsWith("mr-")) { MrControl(key); e.Handled = true; e.SuppressKeyPress = true; }
             else if (key == "recordings") { RecShowList(); e.Handled = true; e.SuppressKeyPress = true; }
             else if (key != null) { SendRemote(key); e.Handled = true; e.SuppressKeyPress = true; }
         };
@@ -837,6 +842,11 @@ internal static class MrDesktopLauncher
         return LvName.Length > i ? LvName[i] : "recording";
     }
     static void RecStatus(string s) { if (StatusLabel != null) StatusLabel.Text = s; }
+    static void MrControl(string key)
+    {
+        string m = key == "mr-pause" ? MrVideo.TogglePause() : key == "mr-mute" ? MrVideo.ToggleMute() : MrVideo.ChangeVolume(key == "mr-volup" ? 10 : -10);
+        if (StatusLabel != null) StatusLabel.Text = m;
+    }
     static void RecToggle()
     {
         if (RecProc != null && !RecProc.HasExited) { RecStop("record pressed again"); return; }

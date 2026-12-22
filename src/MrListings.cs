@@ -57,7 +57,7 @@ partial class MrMockServer {
   static int BitsNeeded(long max) { int n = 1; while ((1L << n) <= max) n++; return n; }
 
   // ---------- lineup EPG ----------
-  class LProg { public DateTime S, E; public string T; }
+  class LProg { public DateTime S, E; public string T; public string D = ""; }
   static string[][] LineupRows() {
     var rows = new List<string[]>();
     string lp = Path.Combine(Root, "feeds\\lineup.txt");
@@ -74,7 +74,8 @@ partial class MrMockServer {
     var list = new List<LProg>();
     if (f.Length > 5) foreach (string s in f[5].Split(';')) {
       string[] p = s.Split('~'); if (p.Length < 3) continue;
-      try { var q = new LProg(); q.S = ParseProgTime(p[0]); q.E = ParseProgTime(p[1]); q.T = p[2]; if (q.E > q.S) list.Add(q); } catch { }
+      string dsc = p.Length > 3 ? p[3].Trim() : "";
+      try { var q = new LProg(); q.S = ParseProgTime(p[0]); q.E = ParseProgTime(p[1]); q.T = p[2]; q.D = dsc; if (q.E > q.S) list.Add(q); } catch { }
     }
     list.Sort((a, b) => a.S.CompareTo(b.S));
     return list;
@@ -102,7 +103,7 @@ partial class MrMockServer {
           if (s > cur.AddSeconds(30)) { var gap = new LProg(); gap.S = cur; gap.E = s; gap.T = "No Info Available"; outp.Add(gap); }
           if (s < cur) s = cur;
           if (p.E <= s) continue;
-          var q = new LProg(); q.S = s; q.E = p.E; q.T = p.T; outp.Add(q); cur = p.E;
+          var q = new LProg(); q.S = s; q.E = p.E; q.T = p.T; q.D = p.D; outp.Add(q); cur = p.E;
         }
         if (cur < horizon) { var gap = new LProg(); gap.S = cur; gap.E = horizon; gap.T = outp.Count == 0 ? rows[i][2] : "No Info Available"; outp.Add(gap); }
         // snap to whole minutes
@@ -115,12 +116,14 @@ partial class MrMockServer {
       var progIndex = new List<int>[n]; int progCount = 0;
       var durations = new List<int>(); var durOf = new List<int>();
       var tIdx = new List<long>();
+      var descFlags = new List<long>(); var descs = new List<string>();
       for (int i = 0; i < n; i++) {
         progIndex[i] = new List<int>();
         foreach (var q in sched[i]) {
           progIndex[i].Add(progCount++);
           string t = q.T; if (!titleIdx.ContainsKey(t)) { titleIdx[t] = titles.Count; titles.Add(t); }
           tIdx.Add(titleIdx[t]);
+          string dd = q.D ?? ""; if (dd.Length > 0) { descFlags.Add(4); descs.Add(dd); } else descFlags.Add(0);
           int d = (int)Math.Round((q.E - q.S).TotalMinutes); if (d < 1) d = 1;
           int di = durations.IndexOf(d); if (di < 0) { durations.Add(d); di = durations.Count - 1; }
           durOf.Add(di);
@@ -174,13 +177,19 @@ partial class MrMockServer {
       // ---- PROGRAM (200) ----
       var pr = new List<byte[]>();
       var fatKids = new List<byte[]>();
-      for (int k = 1; k <= 11; k++) fatKids.Add(LHier(k, new List<byte[]> { LFixedBytes(0, 4, new List<long> { 100000 }), LBits(0, 13, new List<long> { 0 }) }));
+      var dkf = new List<long>(); int dseen = 0;
+      for (int k0 = 0; k0 < progCount; k0 += 100) { dkf.Add(dseen); for (int k1 = k0; k1 < Math.Min(progCount, k0 + 100); k1++) if ((descFlags[k1] & 4) != 0) dseen++; }
+      int dkw = BitsNeeded(Math.Max(1, descs.Count));
+      for (int k = 1; k <= 11; k++) {
+        if (k == 2) fatKids.Add(LHier(k, new List<byte[]> { LFixedBytes(0, 4, new List<long> { 100 }), LBits(0, dkw, dkf) }));
+        else fatKids.Add(LHier(k, new List<byte[]> { LFixedBytes(0, 4, new List<long> { 100000 }), LBits(0, 13, new List<long> { 0 }) }));
+      }
       pr.Add(LHier(3, fatKids));
       var dfat = new List<byte[]>();
       for (int i = 0; i < n; i++) dfat.Add(LHier(i + 1, new List<byte[]> { LFixedBytes(0, 4, new List<long> { 100000 }), LBits(0, 13, new List<long> { 0 }) }));
       pr.Add(LHier(4, dfat));
       var zeros = new List<long>(); for (int k = 0; k < progCount; k++) zeros.Add(0);
-      pr.Add(LBits(201, 9, zeros));
+      pr.Add(LBits(201, 9, descFlags)); // bit 2 = program has a short description
       pr.Add(LStrs(202, new List<string> { "Dummy" }));
       pr.Add(LBits(203, 5, zeros));
       var dl = new List<long>(); foreach (int d in durOf) dl.Add(d);
@@ -191,7 +200,7 @@ partial class MrMockServer {
       pr.Add(LBits(207, BitsNeeded(Math.Max(1, titles.Count - 1)), tIdx));
       pr.Add(LStrs(208, titles));
       pr.Add(LStrs(209, new List<string> { "" }));
-      pr.Add(LStrs(210, new List<string> { "" }));
+      pr.Add(LStrs(210, descs.Count > 0 ? descs : new List<string> { "" }));
       var pid = new List<long>(); for (int k = 0; k < progCount; k++) pid.Add(k + 1);
       pr.Add(LFixedBytes(211, 4, pid));
       pr.Add(LBits(215, 4, zeros));

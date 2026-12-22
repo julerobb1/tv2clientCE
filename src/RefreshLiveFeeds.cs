@@ -13,7 +13,7 @@ using System.Xml;
 static class RefreshLiveFeeds
 {
     class Chan { public string Num, Name, Id, Url; }
-    class Prog { public DateTime Start, Stop; public string Title; }
+    class Prog { public DateTime Start, Stop; public string Title; public string Desc = ""; }
 
     static string Root;
     static string Feeds { get { return Path.Combine(Root, "feeds"); } }
@@ -93,6 +93,7 @@ static class RefreshLiveFeeds
                 {
                     while (sub.Read())
                         if (sub.NodeType == XmlNodeType.Element && sub.Name == "title" && p.Title.Length == 0) p.Title = sub.ReadElementContentAsString();
+                        else if (sub.NodeType == XmlNodeType.Element && sub.Name == "desc" && p.Desc.Length == 0) p.Desc = sub.ReadElementContentAsString();
                 }
                 if (p.Title.Length == 0) p.Title = "No Info Available";
                 if (!res.ContainsKey(ch)) res[ch] = new List<Prog>();
@@ -148,7 +149,7 @@ static class RefreshLiveFeeds
                 pos++; n++;
                 List<Prog> ps = epg.ContainsKey(c.Id) ? epg[c.Id] : new List<Prog>();
                 var parts = new List<string>();
-                foreach (var p in ps) parts.Add(X(p.Start) + "~" + X(p.Stop) + "~" + Clean(p.Title));
+                foreach (var p in ps) parts.Add(X(p.Start) + "~" + X(p.Stop) + "~" + Clean(p.Title) + "~" + Clean(p.Desc));
                 lineup.Add(pos + "|" + num + "|" + Clean(c.Name) + "|" + c.Id + "|" + c.Url + "|" + string.Join(";", parts.ToArray()) + "|" + f.Prov);
                 if (first == 0) json.Append(",\r\n"); first = 0;
                 json.Append("    { \"pos\": " + pos + ", \"number\": " + num + ", \"name\": " + J(c.Name) + ", \"provider\": " + J(f.Prov) + ", \"tvgId\": " + J(c.Id) + ", \"url\": " + J(c.Url) + ",\r\n      \"programs\": [");

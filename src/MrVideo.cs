@@ -242,6 +242,7 @@ internal static class MrVideo
             int size = VidW * VidH * 4; byte[] buf = new byte[size];
             while (gen == VidGen)
             {
+                while (Paused && gen == VidGen) Thread.Sleep(30);
                 int got = 0;
                 while (got < size) { int n = so.Read(buf, got, size - got); if (n <= 0) break; got += n; }
                 if (got < size) break;
@@ -263,12 +264,28 @@ internal static class MrVideo
     [DllImport("winmm.dll")] static extern int waveOutWrite(IntPtr h, IntPtr hdr, int size);
     [DllImport("winmm.dll")] static extern int waveOutReset(IntPtr h);
     [DllImport("winmm.dll")] static extern int waveOutClose(IntPtr h);
+    [DllImport("winmm.dll")] static extern int waveOutSetVolume(IntPtr h, uint vol);
+    [DllImport("winmm.dll")] static extern int waveOutPause(IntPtr h);
+    [DllImport("winmm.dll")] static extern int waveOutRestart(IntPtr h);
+
+    // playback controls (launcher keys): pause/play, volume, mute
+    public static volatile bool Paused = false;
+    public static volatile bool Muted = false;
+    public static volatile int Volume = 100;
+    static IntPtr CurWo = IntPtr.Zero;
+    static uint VolDword() { int v = Muted ? 0 : Volume; uint w = (uint)(v * 0xFFFF / 100); return w | (w << 16); }
+    static void ApplyVolume() { IntPtr h = CurWo; if (h != IntPtr.Zero) try { waveOutSetVolume(h, VolDword()); } catch { } }
+    public static string TogglePause() { Paused = !Paused; IntPtr h = CurWo; if (h != IntPtr.Zero) try { if (Paused) waveOutPause(h); else waveOutRestart(h); } catch { } string m = Paused ? "PAUSED (P to resume)" : "Playing"; L("VIDEO " + m); return m; }
+    public static string ToggleMute() { Muted = !Muted; ApplyVolume(); string m = Muted ? "Muted" : "Unmuted, volume " + Volume + "%"; L("VIDEO " + m); return m; }
+    public static string ChangeVolume(int d) { Volume = Math.Max(0, Math.Min(100, Volume + d)); if (d > 0) Muted = false; ApplyVolume(); string m = "Volume " + Volume + "%" + (Muted ? " (muted)" : ""); L("VIDEO " + m); return m; }
 
     static void AudioLoop(Process a, int gen)
     {
         IntPtr wo;
         WAVEFORMATEX f = new WAVEFORMATEX(); f.wFormatTag = 1; f.nChannels = 2; f.nSamplesPerSec = 48000; f.wBitsPerSample = 16; f.nBlockAlign = 4; f.nAvgBytesPerSec = 48000 * 4;
         if (waveOutOpen(out wo, -1, ref f, IntPtr.Zero, IntPtr.Zero, 0) != 0) { L("VIDEO waveOutOpen failed"); return; }
+        CurWo = wo; ApplyVolume(); bool audioPaused = false;
+        L("VIDEO audio output opened (waveOut), volume " + Volume + "%");
         const int NB = 8, BS = 48000 * 4 / 20; // 50 ms buffers
         IntPtr[] hdrs = new IntPtr[NB]; bool[] queued = new bool[NB];
         int hs = Marshal.SizeOf(typeof(WAVEHDR));
@@ -279,6 +296,8 @@ internal static class MrVideo
             byte[] buf = new byte[BS];
             while (gen == VidGen)
             {
+                if (Paused != audioPaused) { audioPaused = Paused; try { if (audioPaused) waveOutPause(wo); else waveOutRestart(wo); } catch { } }
+                if (Paused) { Thread.Sleep(30); continue; }
                 IntPtr hp = hdrs[next];
                 if (queued[next])
                 {
@@ -304,6 +323,7 @@ internal static class MrVideo
         {
             try { waveOutReset(wo); } catch { }
             for (int i = 0; i < NB; i++) { try { if (queued[i]) waveOutUnprepareHeader(wo, hdrs[i], hs); } catch { } WAVEHDR h = (WAVEHDR)Marshal.PtrToStructure(hdrs[i], typeof(WAVEHDR)); Marshal.FreeHGlobal(h.lpData); Marshal.FreeHGlobal(hdrs[i]); }
+            if (CurWo == wo) CurWo = IntPtr.Zero;
             waveOutClose(wo);
         }
     }
