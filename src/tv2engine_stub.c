@@ -25,6 +25,8 @@ static void init_log(HMODULE h, const char* fname) {
     strcat(g_log, fname);
 }
 static volatile LONG g_seq = 0;
+static void mr_logstr(const char* tag, uint64_t a, uint64_t b);
+static int g_rblog = 0, g_saveframes = 0; static void mr_publish(void); static int mr_compositor_alive(void);
 static void rb_endbatch(uint64_t a, uint64_t b, LONG batch);
 __declspec(dllexport) uint64_t CloseThreadHandle(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!CloseThreadHandle a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
 __declspec(dllexport) uint64_t GetCurrentThreadHandle(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!GetCurrentThreadHandle a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
@@ -35,7 +37,7 @@ __declspec(dllexport) uint64_t TV2AVEngine_AccountAuthVerifyData(uint64_t a, uin
 __declspec(dllexport) uint64_t TV2AVEngine_AddAccountSessionKey(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_AddAccountSessionKey a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
 __declspec(dllexport) uint64_t TV2AVEngine_ClearKaraokeTune(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_ClearKaraokeTune a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
 __declspec(dllexport) uint64_t TV2AVEngine_ClearSimpleDefinitionOnlyTune(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_ClearSimpleDefinitionOnlyTune a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
-__declspec(dllexport) uint64_t TV2AVEngine_Command(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_Command a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
+__declspec(dllexport) uint64_t TV2AVEngine_Command(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { mr_logstr("AVCOMMAND", b, c); LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_Command a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
 __declspec(dllexport) uint64_t TV2AVEngine_CreateTunerSession(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_CreateTunerSession a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
 __declspec(dllexport) uint64_t TV2AVEngine_Delete(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_Delete a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
 __declspec(dllexport) uint64_t TV2AVEngine_DeleteTunerSession(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_DeleteTunerSession a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
@@ -60,7 +62,7 @@ __declspec(dllexport) uint64_t TV2AVEngine_GetThumbnailByIndex(uint64_t a, uint6
 __declspec(dllexport) uint64_t TV2AVEngine_GetThumbnailByTimestamp(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_GetThumbnailByTimestamp a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
 __declspec(dllexport) uint64_t TV2AVEngine_GetThumbnailQualityLevel(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_GetThumbnailQualityLevel a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
 __declspec(dllexport) uint64_t TV2AVEngine_GetValue(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_GetValue a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
-__declspec(dllexport) uint64_t TV2AVEngine_HandleCommand(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_HandleCommand a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
+__declspec(dllexport) uint64_t TV2AVEngine_HandleCommand(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { mr_logstr("AVCMD", a, b); LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_HandleCommand a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
 __declspec(dllexport) uint64_t TV2AVEngine_InsertStream(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_InsertStream a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
 __declspec(dllexport) uint64_t TV2AVEngine_IsStreamActive(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_IsStreamActive a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
 __declspec(dllexport) uint64_t TV2AVEngine_KaraokeInit(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_KaraokeInit a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
@@ -124,7 +126,7 @@ __declspec(dllexport) uint64_t TV2AVEngine_SetSimpleDefinitionOnlyTune(uint64_t 
 __declspec(dllexport) uint64_t TV2AVEngine_SetSubtitleLanguage(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_SetSubtitleLanguage a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
 __declspec(dllexport) uint64_t TV2AVEngine_SetSubtitleLanguages(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_SetSubtitleLanguages a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
 __declspec(dllexport) uint64_t TV2AVEngine_SetThumbnailQualityLevel(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_SetThumbnailQualityLevel a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
-__declspec(dllexport) uint64_t TV2AVEngine_SetValue(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_SetValue a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
+__declspec(dllexport) uint64_t TV2AVEngine_SetValue(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { mr_logstr("AVSET", a, b); LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_SetValue a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
 __declspec(dllexport) uint64_t TV2AVEngine_SetVolume(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_SetVolume a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
 __declspec(dllexport) uint64_t TV2AVEngine_Start(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_Start a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
 __declspec(dllexport) uint64_t TV2AVEngine_Step(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_Step a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
@@ -133,9 +135,9 @@ __declspec(dllexport) uint64_t TV2AVEngine_Thumbnail_Close(uint64_t a, uint64_t 
 __declspec(dllexport) uint64_t TV2AVEngine_Thumbnail_Length(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_Thumbnail_Length a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
 __declspec(dllexport) uint64_t TV2AVEngine_Thumbnail_Open(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_Thumbnail_Open a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
 __declspec(dllexport) uint64_t TV2AVEngine_Thumbnail_Read(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_Thumbnail_Read a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
-__declspec(dllexport) uint64_t TV2AVEngine_Tune(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_Tune a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
+__declspec(dllexport) uint64_t TV2AVEngine_Tune(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { mr_logstr("TUNE", b, 0); LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_Tune a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
 __declspec(dllexport) uint64_t TV2AVEngine_TuneDone(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_TuneDone a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
-__declspec(dllexport) uint64_t TV2AVEngine_TuneRefresh(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_TuneRefresh a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
+__declspec(dllexport) uint64_t TV2AVEngine_TuneRefresh(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { mr_logstr("TUNEREFRESH", b, 0); LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_TuneRefresh a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
 __declspec(dllexport) uint64_t TV2AVEngine_UpdateNativeCCTicket(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2AVEngine_UpdateNativeCCTicket a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
 __declspec(dllexport) uint64_t TV2Cardea_DeregisterFromService(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2Cardea_DeregisterFromService a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
 __declspec(dllexport) uint64_t TV2Cardea_GetRegistrationRequest(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { LONG s = InterlockedIncrement(&g_seq); logf_("#%ld TV2Engine.dll!TV2Cardea_GetRegistrationRequest a=%llx b=%llx c=%llx d=%llx -> 0", s, (unsigned long long)a,(unsigned long long)b,(unsigned long long)c,(unsigned long long)d); return 0; }
@@ -640,7 +642,7 @@ static void rb_draw(GpGraphics* g, rb_obj* o, int depth, float palpha) {
                     int sw = t->iw, sh = t->ih, sx = 0, sy = 0;
                     if (t->ih > 0 && t->iw >= t->ih * 4 && t->iw % t->ih == 0) { sw = t->ih; }  /* sprite strip (spinner): first frame */
                     rb_blit(g, t->img, (float)o->x, (float)o->y, (float)o->w, (float)o->h, (float)sx, (float)sy, (float)sw, (float)sh, alpha);
-                    logf_("   RENDER draw tex %u at %d,%d %dx%d", t->id, o->x, o->y, o->w, o->h);
+                    if (g_rblog) logf_("   RENDER draw tex %u at %d,%d %dx%d", t->id, o->x, o->y, o->w, o->h);
                 }
             }
         } else if ((o->color >> 24) != 0) {
@@ -652,7 +654,7 @@ static void rb_draw(GpGraphics* g, rb_obj* o, int depth, float palpha) {
                 static DWORD px; px = c;
                 GdipCreateBitmapFromScan0(1, 1, 4, 0x26200A, (BYTE*)&px, &solid); solidColor = c;
             }
-            if (solid) { rb_blit(g, solid, (float)o->x, (float)o->y, (float)o->w, (float)o->h, 0, 0, 1, 1, alpha * ((c >> 24) / 255.0f)); logf_("   RENDER fill %08x at %d,%d %dx%d", c, o->x, o->y, o->w, o->h); }
+            if (solid) { rb_blit(g, solid, (float)o->x, (float)o->y, (float)o->w, (float)o->h, 0, 0, 1, 1, alpha * ((c >> 24) / 255.0f)); if (g_rblog) logf_("   RENDER fill %08x at %d,%d %dx%d", c, o->x, o->y, o->w, o->h); }
         }
     }
     int idx[RB_MAXKID]; for (int i = 0; i < o->nk; i++) idx[i] = i;
@@ -667,7 +669,9 @@ static BOOL CALLBACK rb_find_wnd(HWND h, LPARAM lp) {
     if (pid == GetCurrentProcessId()) { char t[64]; GetWindowTextA(h, t, 64); if (strcmp(t, "Mediaroom Desktop") == 0) { HWND c = FindWindowExA(h, NULL, NULL, "MediaroomCanvas"); g_rbview = c ? c : h; } else if (strcmp(t, "TV2Client") == 0 && g_rbclient == NULL) { g_rbclient = h; } }
     return TRUE;
 }
-static void rb_present(void) {
+static void rb_present_window(void); static void mr_publish(void);
+static void rb_present(void) { mr_publish(); if (mr_compositor_alive()) return; rb_present_window(); }
+static void rb_present_window(void) {
     HWND w = NULL; g_rbview = NULL; g_rbclient = NULL; EnumWindows(rb_find_wnd, (LPARAM)&w); w = g_rbview ? g_rbview : g_rbclient; { static int lg; if (lg < 6) { lg++; RECT rr; GetClientRect(w, &rr); logf_("   RENDER present target=%p view=%p client=%p size=%ldx%ld", w, g_rbview, g_rbclient, rr.right, rr.bottom); } }
     if (!w || !g_frame) return;
     RECT rc; GetClientRect(w, &rc);
@@ -680,7 +684,7 @@ static void rb_present(void) {
     }
     ReleaseDC(w, dc);
 }
-static DWORD WINAPI rb_present_thread(LPVOID p) { for (;;) { Sleep(250); EnterCriticalSection(&g_rbcs); rb_present(); LeaveCriticalSection(&g_rbcs); } return 0; }
+static DWORD WINAPI rb_present_thread(LPVOID p) { for (;;) { Sleep(mr_compositor_alive() ? 1000 : 250); EnterCriticalSection(&g_rbcs); rb_present(); LeaveCriticalSection(&g_rbcs); } return 0; }
 
 static int rb_png_clsid(CLSID* c) {
     UINT n = 0, sz = 0; GdipGetImageEncodersSize(&n, &sz); if (!sz) return 0;
@@ -717,19 +721,61 @@ static void rb_endbatch(uint64_t a, uint64_t b, LONG batch) {
     GdipCreateBitmapFromScan0(1280, 720, 0, 0x26200A, NULL, &g_frame);
     GpGraphics* g = NULL;
     if (g_frame && GdipGetImageGraphicsContext(g_frame, &g) == 0) {
-        GdipGraphicsClear(g, 0xFF000000);
+        GdipGraphicsClear(g, 0x00000000);
         rb_draw(g, rb_get(1), 0, 1.0f);
         GdipDeleteGraphics(g);
     }
     LONG f = InterlockedIncrement(&g_frames);
-    rb_save(f);
+    if (g_saveframes) rb_save(f);
     rb_present();
-    logf_("   RENDER frame %ld saved", f);
+    if (g_rblog) logf_("   RENDER frame %ld", f);
     LeaveCriticalSection(&g_rbcs);
 }
 
+
+/* ---- desktop video bridge: publish the UI layer (with alpha) to shared memory for MrDesktopLauncher ---- */
+typedef struct { UINT Width; UINT Height; INT Stride; INT PixelFormat; void* Scan0; UINT_PTR Reserved; } MRBD;
+extern GpStatus WINAPI GdipBitmapLockBits(GpBitmap*, const void*, UINT, INT, MRBD*);
+extern GpStatus WINAPI GdipBitmapUnlockBits(GpBitmap*, MRBD*);
+
+typedef struct { volatile LONG seq; LONG w; LONG h; volatile LONG tuneSeq; volatile LONG aliveTick; char tune[1024]; char cmd[256]; BYTE px[1280*720*4]; } MrShare;
+static MrShare* g_share = NULL;
+static void mr_share_init(void) {
+    if (g_share) return;
+    HANDLE m = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, sizeof(MrShare), "Local\\MrUiFrame");
+    if (m) g_share = (MrShare*)MapViewOfFile(m, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(MrShare));
+}
+static int mr_compositor_alive(void) {
+    if (!g_share || !g_share->aliveTick) return 0;
+    DWORD now = GetTickCount(); DWORD t = (DWORD)g_share->aliveTick;
+    return (now - t) < 3000;
+}
+static void mr_publish(void) {
+    mr_share_init();
+    if (!g_share || !g_frame) return;
+    MRBD bd; memset(&bd, 0, sizeof(bd));
+    RECT rc = { 0, 0, 1280, 720 };
+    if (GdipBitmapLockBits(g_frame, &rc, 1, 0x26200A, &bd) == 0) {
+        InterlockedIncrement(&g_share->seq);
+        for (int y = 0; y < 720; y++) memcpy(g_share->px + y * 1280 * 4, (BYTE*)bd.Scan0 + y * bd.Stride, 1280 * 4);
+        g_share->w = 1280; g_share->h = 720;
+        GdipBitmapUnlockBits(g_frame, &bd);
+        InterlockedIncrement(&g_share->seq);
+    }
+}
+static int mr_readable(const void* p) { if (!p || (uintptr_t)p < 0x10000) return 0; MEMORY_BASIC_INFORMATION mbi; if (!VirtualQuery(p, &mbi, sizeof(mbi))) return 0; if (mbi.State != MEM_COMMIT) return 0; return !(mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)); }
+static void mr_logstr(const char* tag, uint64_t a, uint64_t b) {
+    char sa[300] = "", sb[300] = "";
+    if (mr_readable((void*)(uintptr_t)a)) { const char* p = (const char*)(uintptr_t)a; int i = 0; for (; i < 299 && p[i] && p[i] >= 9; i++) sa[i] = p[i]; sa[i] = 0; }
+    if (b && mr_readable((void*)(uintptr_t)b)) { const char* p = (const char*)(uintptr_t)b; int i = 0; for (; i < 299 && p[i] && p[i] >= 9; i++) sb[i] = p[i]; sb[i] = 0; }
+    logf_("   %s cmd='%s' arg='%s'", tag, sa, sb);
+    int isTune = strcmp(tag, "TUNE") == 0 || strcmp(tag, "TUNEREFRESH") == 0;
+    const char* url = isTune ? sa : (strstr(sb, "://") ? sb : (strstr(sa, "://") ? sa : NULL));
+    if (url && strstr(url, "://")) { mr_share_init(); if (g_share) { strncpy(g_share->tune, url, 1023); g_share->tune[1023] = 0; InterlockedIncrement(&g_share->tuneSeq); } }
+    if (!isTune && sa[0]) { mr_share_init(); if (g_share) { strncpy(g_share->cmd, sa, 200); strncat(g_share->cmd, "|", 2); strncat(g_share->cmd, sb, 50); } }
+}
 BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID v) {
-    if (r == DLL_PROCESS_ATTACH) { init_log(h, "tv2engine-calls.log"); logf_("=== stand-in TV2Engine.dll loaded (pid %lu) ===", GetCurrentProcessId()); }
+    if (r == DLL_PROCESS_ATTACH) { init_log(h, "tv2engine-calls.log"); g_rblog = getenv("MR_RENDER_LOG") != NULL; g_saveframes = getenv("MR_SAVE_FRAMES") != NULL; logf_("=== stand-in TV2Engine.dll loaded (pid %lu) ===", GetCurrentProcessId()); }
     return TRUE;
 }
 
