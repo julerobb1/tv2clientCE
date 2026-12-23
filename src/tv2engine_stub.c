@@ -878,8 +878,14 @@ static BCRYPT_KEY_HANDLE loadkey_(const char* name, LPCWSTR type) {
     free(b); return st == 0 ? k : NULL;
 }
 static void sha1_(const uint8_t* m, uint32_t n, uint8_t out[20]) {
-    BCRYPT_ALG_HANDLE a; BCryptOpenAlgorithmProvider(&a, BCRYPT_SHA1_ALGORITHM, NULL, 0);
-    BCryptHash(a, NULL, 0, (PUCHAR)m, n, out, 20); BCryptCloseAlgorithmProvider(a, 0);
+    BCRYPT_ALG_HANDLE a = NULL;
+    BCRYPT_HASH_HANDLE h = NULL;
+    BCryptOpenAlgorithmProvider(&a, BCRYPT_SHA1_ALGORITHM, NULL, 0);
+    BCryptCreateHash(a, &h, NULL, 0, NULL, 0, 0);
+    BCryptHashData(h, (PUCHAR)m, n, 0);
+    BCryptFinishHash(h, out, 20, 0);
+    if (h) BCryptDestroyHash(h);
+    if (a) BCryptCloseAlgorithmProvider(a, 0);
 }
 static int aes_ecb_block(const uint8_t* key, uint32_t klen, const uint8_t in[16], uint8_t out[16]) {
     BCRYPT_ALG_HANDLE a; BCRYPT_KEY_HANDLE k; DWORD cb = 0;
