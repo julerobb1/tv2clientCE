@@ -46,6 +46,7 @@ jobs:
           CSC: C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe
         run: |
           $ErrorActionPreference = 'Stop'
+          & $env:CSC /nologo /optimize+ /out:SetupMediaroom.exe src\SetupMediaroom.cs
           & $env:CSC /nologo /optimize+ /out:MrMockServer.exe /r:System.Numerics.dll `
             src\MrMockServer.cs src\MrListings.cs
           & $env:CSC /nologo /optimize+ /out:MrDesktopLauncher.exe `
@@ -63,15 +64,16 @@ jobs:
           if (Test-Path $root) { Remove-Item -Recurse -Force $root }
           New-Item -ItemType Directory -Path $root | Out-Null
 
-          $copyDirs = @('auth', 'bin', 'drive', 'feeds')
+          $copyDirs = @('bin', 'drive', 'feeds')
           foreach ($d in $copyDirs) {
             Copy-Item -Recurse (Join-Path $PWD $d) (Join-Path $root $d)
           }
 
           $copyFiles = @(
             'Start-Mediaroom-Interactive.bat',
-            'Refresh-LiveFeeds.ps1',
+            'Setup.bat',
             'README.md',
+            'SetupMediaroom.exe',
             'MrMockServer.exe',
             'MrDesktopLauncher.exe',
             'RefreshLiveFeeds.exe',
