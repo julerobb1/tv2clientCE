@@ -2,6 +2,12 @@
 
 Runs Microsoft Mediaroom TV2ClientCE (AT&T U-verse 2.6 client) on desktop Windows against a local mock server with live IPTV channels and EPG.
 
+## Download (Windows x64)
+
+Latest build: [tv2clientCE-win-x64.zip](https://github.com/julerobb1/tv2clientCE/releases/latest/download/tv2clientCE-win-x64.zip)
+
+Unzip anywhere on Windows, then run `Start-Mediaroom-Interactive.bat`. Pushes to `dev` / `main` publish a fresh zip automatically via GitHub Actions. First launch generates `auth\` keys via `SetupMediaroom.exe` if needed.
+
 ## Quick Start
 
 1. Clone the repo (or download it) on Windows.

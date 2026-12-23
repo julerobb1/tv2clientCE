@@ -1,0 +1,111 @@
+name: Build and release Windows package
+
+on:
+  push:
+    branches:
+      - dev
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup MinGW-w64
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: mingw-w64-x86_64-gcc
+
+      - name: Compile native DLL stubs
+        shell: msys2 {0}
+        run: |
+          set -e
+          GCC="gcc -shared -O2 -m64"
+          $GCC -o TV2Engine.dll src/tv2engine_stub.c \
+            -lgdiplus -lgdi32 -luser32 -lole32 -luuid -lbcrypt -lmsimg32
+          $GCC -o coredll.dll src/coredll_stub.c
+          $GCC -o MSCOREE3_5.dll src/mscoree3_5_stub.c
+          $GCC -o xdrm.dll src/xdrm_stub.c
+          $GCC -o uspce.dll src/uspce_stub.c src/uspce.def
+
+      - name: Compile C# tools
+        shell: pwsh
+        env:
+          CSC: C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & $env:CSC /nologo /optimize+ /out:SetupMediaroom.exe src\SetupMediaroom.cs
+          & $env:CSC /nologo /optimize+ /out:MrMockServer.exe /r:System.Numerics.dll `
+            src\MrMockServer.cs src\MrListings.cs
+          & $env:CSC /nologo /optimize+ /out:MrDesktopLauncher.exe `
+            /r:System.Windows.Forms.dll /r:System.Drawing.dll `
+            src\MrDesktopLauncher.cs src\MrVideo.cs
+          & $env:CSC /nologo /optimize+ /out:RefreshLiveFeeds.exe `
+            /r:System.Xml.dll /r:System.IO.Compression.dll `
+            src\RefreshLiveFeeds.cs
+
+      - name: Stage release tree
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $PWD 'release-staging'
+          if (Test-Path $root) { Remove-Item -Recurse -Force $root }
+          New-Item -ItemType Directory -Path $root | Out-Null
+
+          $copyDirs = @('bin', 'drive', 'feeds')
+          foreach ($d in $copyDirs) {
+            Copy-Item -Recurse (Join-Path $PWD $d) (Join-Path $root $d)
+          }
+
+          $copyFiles = @(
+            'Start-Mediaroom-Interactive.bat',
+            'Setup.bat',
+            'README.md',
+            'SetupMediaroom.exe',
+            'MrMockServer.exe',
+            'MrDesktopLauncher.exe',
+            'RefreshLiveFeeds.exe',
+            'TV2Engine.dll',
+            'coredll.dll',
+            'MSCOREE3_5.dll',
+            'uspce.dll',
+            'xdrm.dll'
+          )
+          foreach ($f in $copyFiles) {
+            Copy-Item (Join-Path $PWD $f) (Join-Path $root $f)
+          }
+
+          $zipPath = Join-Path $PWD 'tv2clientCE-win-x64.zip'
+          if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
+          Compress-Archive -Path (Join-Path $root '*') -DestinationPath $zipPath -CompressionLevel Optimal
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $date = Get-Date -Format 'yyyy.MM.dd'
+          $short = '${{ github.sha }}'.Substring(0, 7)
+          $tag = "v$date-$short"
+          $notes = @"
+          Automated Windows x64 build from commit ${{ github.sha }} on branch ${{ github.ref_name }}.
+
+          Direct download: https://github.com/${{ github.repository }}/releases/latest/download/tv2clientCE-win-x64.zip
+          "@
+          gh release create $tag tv2clientCE-win-x64.zip `
+            --title "tv2clientCE $date ($short)" `
+            --notes $notes `
+            --latest
