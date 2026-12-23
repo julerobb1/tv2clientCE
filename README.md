@@ -31,6 +31,8 @@ If you skip step 3, `Start-Mediaroom-Interactive.bat` automatically runs `SetupM
 - **F8 or - / F9 or + / F10** — Volume Down / Up / Mute
 - **R** — Start / Stop DVR recording (`recordings\`)
 - **D** — Recorded TV list
+- **, / Ctrl+Left** — Rewind 10 seconds
+- **. / Ctrl+Right** — Forward 10 seconds
 - **E** — Exit to live TV
 
 ## Live Channels & EPG
@@ -58,9 +60,11 @@ Run `build.bat` to rebuild all C# executables using Windows' built-in `.NET Fram
 
 Native Windows stub DLLs (`TV2Engine.dll`, `coredll.dll`, `uspce.dll`, `xdrm.dll`, `MSCOREE3_5.dll`) are built from `src\*_stub.c` with MinGW-w64 `gcc -shared -O2`.
 
+`MrD3D9Presenter.dll` (Direct3D 9 video presenter, `src\mr_d3d9.c`) and `MrPathRedirect.dll` (path redirector, `src\mr_pathredir.c`, uses MinHook in `src\minhook`) are built the same way, and `build.bat` builds them too when `gcc` is on `PATH`. Set `MR_NO_D3D9=1` to fall back to GDI+ drawing.
+
 ## Project Layout
 
-- `Start-Mediaroom-Interactive.bat` — Maps `M:\` to `drive\`, starts `MrMockServer.exe`, launches `MrDesktopLauncher.exe`
+- `Start-Mediaroom-Interactive.bat` — Starts `MrMockServer.exe` and launches `MrDesktopLauncher.exe`. No drive letter is mapped; `MrPathRedirect.dll` sends `\Hard Disk`, `\Hard Disk2` and `\Temp` to `drive\`
 - `Setup.bat` / `SetupMediaroom.exe` — First-run setup and local RSA key generator
 - `RefreshLiveFeeds.exe` — Live lineup + EPG updater
 - `MrMockServer.exe` — Local Mediaroom SOAP/auth/EPG server (`127.0.0.1:18080`)

@@ -492,6 +492,49 @@ internal static class MrDesktopLauncher
         }
     }
 
+
+    // ---- zero-drive-letter path redirector (MrPathRedirect.dll); falls back to an auto-picked DefineDosDevice letter ----
+    [DllImport("MrPathRedirect.dll", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)] static extern int mr_pathredir_init(string driveDir);
+    [DllImport("MrPathRedirect.dll", CallingConvention = CallingConvention.Cdecl)] static extern IntPtr mr_pathredir_status();
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool DefineDosDeviceW(uint flags, string device, string target);
+    [DllImport("kernel32.dll")] static extern uint GetLogicalDrives();
+    static string FallbackLetter = null;
+    static void ReleaseFallbackDrive()
+    {
+        if (FallbackLetter == null) return;
+        try { DefineDosDeviceW(0x2 | 0x4, FallbackLetter + ":", Path.Combine(Root, "drive")); } catch { }
+        FallbackLetter = null;
+    }
+    static void InitPathRedirect()
+    {
+        string driveDir = Path.Combine(Root, "drive");
+        try
+        {
+            if (mr_pathredir_init(driveDir) != 0) { Log("PATHREDIR " + Marshal.PtrToStringAnsi(mr_pathredir_status())); return; }
+            Log("PATHREDIR init returned 0: " + Marshal.PtrToStringAnsi(mr_pathredir_status()));
+        }
+        catch (Exception ex) { Log("PATHREDIR unavailable: " + ex.GetType().Name + " " + ex.Message); }
+        try
+        {
+            uint mask = GetLogicalDrives();
+            for (int i = 25; i >= 3; i--)
+            {
+                if ((mask & (1u << i)) != 0) continue;
+                string L1 = ((char)('A' + i)).ToString();
+                if (DefineDosDeviceW(0, L1 + ":", @"\??\" + driveDir))
+                {
+                    FallbackLetter = L1;
+                    Environment.SetEnvironmentVariable("MR_WORKDIR", L1 + @":\");
+                    AppDomain.CurrentDomain.ProcessExit += delegate { ReleaseFallbackDrive(); };
+                    Log("PATHREDIR fallback: auto drive " + L1 + ": -> " + driveDir + " (released on exit)");
+                    return;
+                }
+            }
+            Log("PATHREDIR fallback failed: no free drive letter");
+        }
+        catch (Exception ex) { Log("PATHREDIR fallback error " + ex.GetType().Name + " " + ex.Message); }
+    }
+
     [STAThread]
     static int Main(string[] args)
     {
@@ -509,6 +552,7 @@ internal static class MrDesktopLauncher
         for (int i = 2; i < args.Length; i++) ca.Append(args[i] + " ");
         Log("client args: " + ca);
         SetDllDirectory(Root);
+        InitPathRedirect();
         string wd = Environment.GetEnvironmentVariable("MR_WORKDIR"); Directory.SetCurrentDirectory(string.IsNullOrEmpty(wd) ? Root : wd);
 
         AppDomain.CurrentDomain.AssemblyResolve += OnResolve;
@@ -583,9 +627,48 @@ internal static class MrDesktopLauncher
     }
 
     static bool InteractiveMode = false;
-    static Form ViewForm; static ViewCanvas ViewPanel; static Label StatusLabel;
+    static Form ViewForm; static ViewCanvas ViewPanel; static Label StatusLabel; static Button PlayPauseButton;
+    class MrForm : Form
+    {
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            Keys k = keyData & Keys.KeyCode;
+            bool ctrl = (keyData & Keys.Control) == Keys.Control;
+            string key = null;
+            if (ctrl && k == Keys.Left) key = "mr-rew";
+            else if (ctrl && k == Keys.Right) key = "mr-ff";
+            else if (!ctrl && (k == Keys.Space || k == Keys.P || k == Keys.MediaPlayPause || k == Keys.Play || k == Keys.Pause)) key = "mr-pause";
+            else if (!ctrl && (k == Keys.Oemcomma)) key = "mr-rew";
+            else if (!ctrl && (k == Keys.OemPeriod)) key = "mr-ff";
+            if (key != null) { MrControl(key); return true; }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+    }
     [DllImport("TV2Engine.dll")] static extern void MrPresentNow();
-    class ViewCanvas : Panel { public ViewCanvas() { SetStyle(ControlStyles.Opaque | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true); } protected override void OnPaintBackground(PaintEventArgs e) { } protected override void OnPaint(PaintEventArgs e) { try { MrVideo.Paint(e.Graphics, ClientRectangle); } catch { try { MrPresentNow(); } catch { } } } }
+    class ViewCanvas : Panel
+    {
+        const int WM_ERASEBKGND = 0x0014;
+        public ViewCanvas() { SetStyle(ControlStyles.Opaque | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true); DoubleBuffered = true; }
+        // D3D9 owns this HWND: turn off WinForms double-buffering so GDI+ never fights the swap chain on click/focus.
+        public void UseD3DSurface()
+        {
+            DoubleBuffered = false;
+            SetStyle(ControlStyles.OptimizedDoubleBuffer, false);
+            SetStyle(ControlStyles.Opaque | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
+        }
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WM_ERASEBKGND && MrVideo.UseD3D) { m.Result = (IntPtr)1; return; }
+            base.WndProc(ref m);
+        }
+        protected override void OnPaintBackground(PaintEventArgs e) { }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            // The D3D9 presenter has its own render thread; do not present/upload from the UI paint path.
+            if (MrVideo.UseD3D) return;
+            try { MrVideo.Paint(e.Graphics, ClientRectangle); } catch { try { MrPresentNow(); } catch { } }
+        }
+    }
 
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
 
@@ -662,6 +745,7 @@ internal static class MrDesktopLauncher
     static void LvKey(string key)
     {
         if (LvName.Length == 0) return;
+        bool wasGuide = LvGuide;
         if (LvDigits.Length > 0 && (DateTime.Now - LvDigitAt).TotalSeconds > 4) LvDigits = "";
         int d;
         if (key.Length == 1 && int.TryParse(key, out d)) { LvDigits += key; LvDigitAt = DateTime.Now; if (StatusLabel != null) StatusLabel.Text = "Channel entry: " + LvDigits; if (LvDigits.Length >= 4) LvCommitDigits(); return; }
@@ -681,9 +765,19 @@ internal static class MrDesktopLauncher
         if (i < 0 && num >= 1 && num <= LvName.Length) i = num - 1;
         if (i >= 0) { LvGuide = false; LvTune(i, "digits " + num); } else Log("LIVE unknown channel " + num);
     }
+    static void SyncGuide(bool wasGuide, string key)
+    {
+        if (!wasGuide && LvGuide) { MrVideo.SetGuideOpen(true, key); return; }
+        if (wasGuide && !LvGuide) { MrVideo.SetGuideOpen(false, key); return; }
+        // Guide may also be opened from inside the client (Menu > Guide); fall back to the tracked flag for OK/Back.
+        if (!wasGuide && MrVideo.GuideOpen && (key == "enter" || key == "back" || key == "menu" || key == "UI.WatchTV" || key == "channelup" || key == "channeldown"))
+            MrVideo.SetGuideOpen(false, key);
+    }
     static void SendRemote(string key)
     {
-        if (key == "UI.WatchTV") DispatchEventName("UI.WatchTV"); else DispatchRemoteKey(key); try { LvKey(key); } catch (Exception lex) { Log("LIVE key error " + lex.Message); }
+        bool wasGuide = LvGuide;
+        MrVideo.NoteGuideKey(key);
+        if (key == "UI.WatchTV") DispatchEventName("UI.WatchTV"); else DispatchRemoteKey(key); try { LvKey(key); SyncGuide(wasGuide, key); } catch (Exception lex) { Log("LIVE key error " + lex.Message); }
         if (StatusLabel != null && key != "record" && key != "recordings") StatusLabel.Text = (RecProc != null ? "[REC] " : "") + "Sent: " + key + "   " + DateTime.Now.ToString("h:mm:ss tt");
         if (ViewPanel != null) ViewPanel.Focus();
     }
@@ -707,7 +801,9 @@ internal static class MrDesktopLauncher
         case Keys.R: return "record";
         case Keys.D: return "recordings";
             case Keys.E: return "UI.WatchTV";
-            case Keys.P: case Keys.Space: return "mr-pause";
+            case Keys.P: case Keys.Space: case Keys.MediaPlayPause: case Keys.Play: case Keys.Pause: return "mr-pause";
+            case Keys.Oemcomma: return "mr-rew";
+            case Keys.OemPeriod: return "mr-ff";
             case Keys.F9: case Keys.Add: case Keys.Oemplus: return "mr-volup";
             case Keys.F8: case Keys.Subtract: case Keys.OemMinus: return "mr-voldown";
             case Keys.F10: return "mr-mute";
@@ -724,7 +820,7 @@ internal static class MrDesktopLauncher
         b.SetBounds(x, y, 118, 34);
         b.FlatStyle = FlatStyle.System;
         b.TabStop = false;
-        b.Click += delegate(object s, EventArgs e) { string bk = (string)((Button)s).Tag; if (bk == "record") RecToggle(); else if (bk == "recordings") RecShowList(); else SendRemote(bk); };
+        b.Click += delegate(object s, EventArgs e) { string bk = (string)((Button)s).Tag; if (bk == "record") RecToggle(); else if (bk == "recordings") SendRemote("recordedtv"); else if (bk.StartsWith("mr-")) MrControl(bk); else SendRemote(bk); if (ViewPanel != null) ViewPanel.Focus(); };
         y += 40;
         return b;
     }
@@ -732,7 +828,7 @@ internal static class MrDesktopLauncher
     static void RunInteractive(Thread client)
     {
         Application.EnableVisualStyles();
-        ViewForm = new Form();
+        ViewForm = new MrForm();
         ViewForm.Text = "Mediaroom Desktop";
         Rectangle wa = Screen.PrimaryScreen.WorkingArea; int vw = Math.Min(1280, wa.Width - 150); int vh = Math.Min(720, wa.Height - 40); if (vw * 720 > vh * 1280) vw = vh * 1280 / 720; else vh = vw * 720 / 1280; ViewForm.ClientSize = new Size(vw + 140, vh);
         ViewForm.StartPosition = FormStartPosition.CenterScreen;
@@ -751,21 +847,42 @@ internal static class MrDesktopLauncher
         ViewForm.Controls.Add(bar);
         int y = 10;
         string[,] btns = new string[,] { { "Guide (G)", "guide" }, { "Menu (M)", "menu" }, { "Up", "up" }, { "Down", "down" }, { "Left", "left" }, { "Right", "right" }, { "OK (Enter)", "enter" }, { "Back (Esc)", "back" }, { "Info (I)", "info" }, { "Ch + (PgUp)", "channelup" }, { "Ch - (PgDn)", "channeldown" }, { "Record (R)", "record" }, { "Recordings (D)", "recordings" }, { "Exit to TV", "UI.WatchTV" } };
-        for (int i = 0; i < btns.GetLength(0); i++) bar.Controls.Add(MkButton(btns[i, 0], btns[i, 1], 11, ref y));
+        int step = vh < 660 ? 32 : 40;
+        for (int i = 0; i < btns.GetLength(0); i++)
+        {
+            Button rb = MkButton(btns[i, 0], btns[i, 1], 11, ref y);
+            if (step != 40) { rb.Height = 28; y -= (40 - step); }
+            bar.Controls.Add(rb);
+        }
+        // transport row: <<  ||/>  >>   (, / Ctrl+Left = rewind 10s, Space / P = pause, . / Ctrl+Right = forward 10s)
+        string[] tk = { "mr-rew", "mr-pause", "mr-ff" }; string[] tt = { "<<", "||", ">>" };
+        for (int i = 0; i < 3; i++)
+        {
+            Button tb = new Button();
+            tb.Text = tt[i]; tb.Tag = tk[i];
+            tb.SetBounds(11 + i * 40, y, 38, 30);
+            tb.FlatStyle = FlatStyle.System;
+            tb.TabStop = false;
+            tb.Font = new Font(tb.Font, FontStyle.Bold);
+            tb.Click += delegate(object s, EventArgs e) { MrControl((string)((Button)s).Tag); if (ViewPanel != null) ViewPanel.Focus(); };
+            bar.Controls.Add(tb);
+            if (tk[i] == "mr-pause") PlayPauseButton = tb;
+        }
+        y += 36;
 
         StatusLabel = new Label();
         StatusLabel.SetBounds(6, y + 6, 130, 80);
         StatusLabel.ForeColor = Color.Gainsboro;
-        StatusLabel.Text = "Keys: G guide, M menu, arrows, Enter OK, Esc back";
+        StatusLabel.Text = "Keys: G guide, M menu, arrows, Enter OK, Esc back, Space/P pause, , rewind, . fwd";
         bar.Controls.Add(StatusLabel);
 
         ContextMenuStrip cm = new ContextMenuStrip();
-        string[,] ctx = new string[,] { { "Guide", "guide" }, { "Menu", "menu" }, { "OK", "enter" }, { "Back", "back" }, { "Info", "info" }, { "Channel +", "channelup" }, { "Channel -", "channeldown" }, { "Exit to TV", "UI.WatchTV" } };
+        string[,] ctx = new string[,] { { "Guide", "guide" }, { "Menu", "menu" }, { "OK", "enter" }, { "Back", "back" }, { "Info", "info" }, { "Channel +", "channelup" }, { "Channel -", "channeldown" }, { "Exit to TV", "UI.WatchTV" }, { "Recorded TV", "recordedtv" }, { "Local recordings folder (launcher DVR files)", "mr-reclist" } };
         for (int i = 0; i < ctx.GetLength(0); i++)
         {
             ToolStripMenuItem mi = new ToolStripMenuItem(ctx[i, 0]);
             mi.Tag = ctx[i, 1];
-            mi.Click += delegate(object s, EventArgs e) { SendRemote((string)((ToolStripMenuItem)s).Tag); };
+            mi.Click += delegate(object s, EventArgs e) { string ck = (string)((ToolStripMenuItem)s).Tag; if (ck == "mr-reclist") RecShowList(); else SendRemote(ck); };
             cm.Items.Add(mi);
         }
         ViewPanel.ContextMenuStrip = cm;
@@ -774,11 +891,12 @@ internal static class MrDesktopLauncher
         {
             string key = MapKey(e.KeyCode);
             if (key == "record") { RecToggle(); e.Handled = true; e.SuppressKeyPress = true; }
+            else if (key != null && (key == "mr-pause" || key == "mr-rew" || key == "mr-ff")) { e.Handled = true; e.SuppressKeyPress = true; }
             else if (key != null && key.StartsWith("mr-")) { MrControl(key); e.Handled = true; e.SuppressKeyPress = true; }
-            else if (key == "recordings") { RecShowList(); e.Handled = true; e.SuppressKeyPress = true; }
+            else if (key == "recordings") { SendRemote("recordedtv"); Log("RECORDINGS key D -> native Recorded TV (recordedtv)"); e.Handled = true; e.SuppressKeyPress = true; }
             else if (key != null) { SendRemote(key); e.Handled = true; e.SuppressKeyPress = true; }
         };
-        ViewPanel.MouseDown += delegate(object s, MouseEventArgs e) { ViewPanel.Focus(); if (e.Button == MouseButtons.Left) SendRemote("enter"); };
+        ViewPanel.MouseDown += delegate(object s, MouseEventArgs e) { ViewPanel.Focus(); };
         ViewPanel.MouseWheel += delegate(object s, MouseEventArgs e) { SendRemote(e.Delta > 0 ? "up" : "down"); };
         ViewPanel.MouseEnter += delegate(object s, EventArgs e) { ViewPanel.Focus(); };
 
@@ -793,8 +911,8 @@ internal static class MrDesktopLauncher
             if (!client.IsAlive) { Log("INTERACTIVE client thread ended"); ViewForm.Close(); }
         };
         tmr.Start();
-        ViewForm.Shown += delegate(object s, EventArgs e) { ViewPanel.Focus(); Log("INTERACTIVE window shown"); LvLoad(); MrVideo.Logger = delegate(string m) { Log(m); }; MrVideo.FfmpegPath = LvFfmpeg; MrVideo.UrlToIndex = LvUrlIndex; MrVideo.OnTuned = LvClientTuned; MrVideo.Start(ViewPanel); };
-        ViewForm.FormClosed += delegate(object s, FormClosedEventArgs e) { RecStop("window closed"); MrVideo.StopAll(); Log("INTERACTIVE form closed"); };
+        ViewForm.Shown += delegate(object s, EventArgs e) { ViewPanel.Focus(); Log("INTERACTIVE window shown"); LvLoad(); MrVideo.Logger = delegate(string m) { Log(m); }; MrVideo.FfmpegPath = LvFfmpeg; MrVideo.UrlToIndex = LvUrlIndex; MrVideo.OnTuned = LvClientTuned; MrVideo.InitD3D(ViewPanel); if (MrVideo.UseD3D) { ViewPanel.UseD3DSurface(); Log("INTERACTIVE D3D9 surface: WinForms double-buffer off, OnPaint no-op (presenter thread draws)"); } MrVideo.Start(ViewPanel); };
+        ViewForm.FormClosed += delegate(object s, FormClosedEventArgs e) { RecStop("window closed"); MrVideo.StopAll(); MrVideo.ShutdownD3D(); Log("INTERACTIVE form closed"); };
         Application.Run(ViewForm);
     }
 
@@ -844,7 +962,14 @@ internal static class MrDesktopLauncher
     static void RecStatus(string s) { if (StatusLabel != null) StatusLabel.Text = s; }
     static void MrControl(string key)
     {
-        string m = key == "mr-pause" ? MrVideo.TogglePause() : key == "mr-mute" ? MrVideo.ToggleMute() : MrVideo.ChangeVolume(key == "mr-volup" ? 10 : -10);
+        string m;
+        try
+        {
+            m = key == "mr-pause" ? MrVideo.TogglePause() : key == "mr-rew" ? MrVideo.Rewind() : key == "mr-ff" ? MrVideo.FastForward() : key == "mr-mute" ? MrVideo.ToggleMute() : MrVideo.ChangeVolume(key == "mr-volup" ? 10 : -10);
+        }
+        catch (Exception cex) { m = "control error"; Log("VIDEO control " + key + " error " + cex.Message); }
+        Log("CONTROL " + key + " -> " + m);
+        if (PlayPauseButton != null) PlayPauseButton.Text = MrVideo.Paused ? ">" : "||";
         if (StatusLabel != null) StatusLabel.Text = m;
     }
     static void RecToggle()
@@ -858,7 +983,7 @@ internal static class MrDesktopLauncher
         string dir = Path.Combine(Root, "recordings"); Directory.CreateDirectory(dir);
         RecStart = DateTime.Now;
         RecFile = Path.Combine(dir, LvNum[i] + "_" + SafeName(RecNowTitle(i)) + "_" + RecStart.ToString("yyyyMMdd-HHmmss") + ".ts");
-        var psi = new ProcessStartInfo(LvFfmpeg, "-hide_banner -loglevel warning -y -i \"" + LvUrl[i] + "\" -c copy -f mpegts \"" + RecFile + "\"");
+        var psi = new ProcessStartInfo(LvFfmpeg, "-hide_banner -loglevel warning -re -y -extension_picky 0 -i \"" + LvUrl[i] + "\" -c copy -f mpegts \"" + RecFile + "\"");
         psi.UseShellExecute = false; psi.RedirectStandardInput = true; psi.RedirectStandardError = true; psi.CreateNoWindow = true;
         psi.WorkingDirectory = dir;
         RecProc = Process.Start(psi);
