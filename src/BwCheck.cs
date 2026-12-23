@@ -1,1 +1,0 @@
-using System; using System.IO; class W { static void Main() { var ms = new MemoryStream(); var bw = new BinaryWriter(ms); bw.Write("keydown"); bw.Write("key"); bw.Write("guide"); bw.Write("<EOM>"); Console.WriteLine(BitConverter.ToString(ms.ToArray())); Console.WriteLine(typeof(object).Assembly.ImageRuntimeVersion); } }
