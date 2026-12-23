@@ -178,7 +178,7 @@ internal static class MrDesktopLauncher
         int vk = 0;
         if (!int.TryParse(parts[1], System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out vk))
         {
-            DispatchRemoteKey(parts[1]);
+            if (parts[1] == "record") { try { RecToggle(); } catch (Exception rex) { Log("REC error " + rex.Message); } } else DispatchRemoteKey(parts[1]);
             KeyNext++;
             return;
         }
@@ -259,7 +259,7 @@ internal static class MrDesktopLauncher
             if (h != IntPtr.Zero)
             {
                 System.Windows.Forms.Control c = System.Windows.Forms.Control.FromHandle(h);
-                if (c != null && c.InvokeRequired) c.Invoke(call); else call();
+                if (c != null && c.InvokeRequired) { if (Environment.GetEnvironmentVariable("MR_SYNC_KEYS") != null) c.Invoke(call); else c.BeginInvoke(call); } else call();
                 res = "ok (UI thread via TV2Client window)";
             }
             else { call(); res = "ok (direct, no window)"; }
@@ -269,6 +269,7 @@ internal static class MrDesktopLauncher
             Exception e2 = ex is TargetInvocationException && ex.InnerException != null ? ex.InnerException : ex;
             res = "ERR " + e2.GetType().Name + " " + e2.Message;
         }
+        if (Environment.GetEnvironmentVariable("MR_DIAG") != null)
         try
         {
             Assembly core2 = CoreAsm();
@@ -500,7 +501,7 @@ internal static class MrDesktopLauncher
         int seconds = args.Length > 1 ? int.Parse(args[1]) : 20;
         LogPath = Path.Combine(Root, "launcher-" + tag + ".log");
         File.WriteAllText(LogPath, "");
-        foreach (string f in Directory.GetFiles(Root, "*-calls.log")) File.Delete(f);
+        foreach (string f in Directory.GetFiles(Root, "*-calls.log")) { try { File.Delete(f); } catch { } }
         Log("=== Mediaroom desktop stand-in experiment launcher ===");
         Log("CLR=" + Environment.Version + " procBits=" + (IntPtr.Size * 8) + " host=" + Environment.MachineName);
         Log("root=" + Root + " cwd=" + Environment.CurrentDirectory);
@@ -563,7 +564,7 @@ internal static class MrDesktopLauncher
         while (DateTime.Now < end && t.IsAlive)
         {
             Thread.Sleep(500);
-            DrainNative();
+            if (Environment.GetEnvironmentVariable("MR_NATIVE_LOG") != null) DrainNative();
             InjectKeys();
             tick++;
             if (tick % 10 == 0) LogWindows("t+" + (tick / 2) + "s");
@@ -584,7 +585,7 @@ internal static class MrDesktopLauncher
     static bool InteractiveMode = false;
     static Form ViewForm; static ViewCanvas ViewPanel; static Label StatusLabel;
     [DllImport("TV2Engine.dll")] static extern void MrPresentNow();
-    class ViewCanvas : Panel { public ViewCanvas() { SetStyle(ControlStyles.Opaque | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true); } protected override void OnPaintBackground(PaintEventArgs e) { } protected override void OnPaint(PaintEventArgs e) { try { MrPresentNow(); } catch { } } }
+    class ViewCanvas : Panel { public ViewCanvas() { SetStyle(ControlStyles.Opaque | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true); } protected override void OnPaintBackground(PaintEventArgs e) { } protected override void OnPaint(PaintEventArgs e) { try { MrVideo.Paint(e.Graphics, ClientRectangle); } catch { try { MrPresentNow(); } catch { } } } }
 
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
 
@@ -607,9 +608,8 @@ internal static class MrDesktopLauncher
                 n.Add(f[2]); nums.Add(num); u.Add(f[4]); p.Add(f.Length > 5 ? f[5] : "");
             }
             LvName = n.ToArray(); LvUrl = u.ToArray(); LvProgs = p.ToArray(); LvNum = nums.ToArray();
-            string[] cands = { @"C:\Users\juler\Desktop\kmttg_v2.9.5-l\ffmpeg\ffplay.exe", @"C:\Users\juler\Documents\GitHub\FeedFetcher\bin\ffplay.exe" };
-            foreach (string c in cands) if (File.Exists(c)) { LvFfplay = c; break; }
-            Log("LIVE lineup channels=" + LvName.Length + " ffplay=" + (LvFfplay ?? "none"));
+            LvFfplay = FindTool("ffplay.exe"); LvFfmpeg = FindTool("ffmpeg.exe");
+            Log("LIVE lineup channels=" + LvName.Length + " ffplay=" + (LvFfplay ?? "none") + " ffmpeg=" + (LvFfmpeg ?? "none"));
         }
         catch (Exception ex) { Log("LIVE load failed: " + ex.Message); }
     }
@@ -637,22 +637,26 @@ internal static class MrDesktopLauncher
     }
     static void LvTune(int i, string why)
     {
-        if (LvName.Length == 0 || LvFfplay == null) return;
+        if (LvName.Length == 0) return;
         if (i < 0) i = LvName.Length - 1; if (i >= LvName.Length) i = 0;
         LvCur = i; LvHi = i;
-        LvStop();
-        try
-        {
-            int x = 40, y = 40;
-            if (ViewForm != null) { x = ViewForm.Right + 8; y = ViewForm.Top; if (x + 660 > Screen.PrimaryScreen.WorkingArea.Right) x = Math.Max(0, ViewForm.Left - 668); }
-            string title = "Live TV - " + LvNum[i] + " " + LvName[i];
-            var psi = new ProcessStartInfo(LvFfplay, "-hide_banner -loglevel error -window_title \"" + title + "\" -x 640 -y 360 -fflags nobuffer -i \"" + LvUrl[i] + "\"");
-            psi.UseShellExecute = false; psi.CreateNoWindow = true;
-            LvProc = Process.Start(psi);
-            Log("LIVE tune (" + why + ") ch " + LvNum[i] + " " + LvName[i] + " now: " + LvNowNext(i));
-            if (StatusLabel != null) StatusLabel.Text = "Ch " + LvNum[i] + "  " + LvName[i] + "   " + LvNowNext(i);
-        }
-        catch (Exception ex) { Log("LIVE ffplay failed: " + ex.Message); }
+        Log("LIVE key-tracked ch " + LvNum[i] + " " + LvName[i] + " (" + why + ")");
+    }
+    static int LvTuned = -1;
+    static int LvPlaying() { return (LvTuned >= 0 && LvTuned < LvName.Length) ? LvTuned : LvCur; }
+    static int LvUrlIndex(string url)
+    {
+        if (string.IsNullOrEmpty(url)) return -1;
+        for (int k = 0; k < LvUrl.Length; k++) if (string.Equals(LvUrl[k], url, StringComparison.OrdinalIgnoreCase)) return k;
+        for (int k = 0; k < LvUrl.Length; k++) if (LvUrl[k].Length > 8 && (url.StartsWith(LvUrl[k], StringComparison.OrdinalIgnoreCase) || LvUrl[k].StartsWith(url, StringComparison.OrdinalIgnoreCase))) return k;
+        return -1;
+    }
+    static void LvClientTuned(int idx)
+    {
+        LvTuned = idx;
+        if (idx >= 0) { LvCur = idx; Log("LIVE client tuned ch " + LvNum[idx] + " " + LvName[idx] + " now: " + LvNowNext(idx)); }
+        else Log("LIVE client tuned unknown url " + MrVideo.TunedUrl);
+        try { if (ViewForm != null && ViewForm.IsHandleCreated) ViewForm.BeginInvoke((Action)delegate { if (StatusLabel != null && idx >= 0) StatusLabel.Text = (RecProc != null ? "[REC] " : "") + "Ch " + LvNum[idx] + "  " + LvName[idx] + "   " + LvNowNext(idx); if (RecProc != null && idx >= 0 && ViewForm != null) ViewForm.Text = "[REC] Mediaroom Desktop - " + LvNum[RecChan] + " " + LvName[RecChan]; }); } catch { }
     }
     static int LvFindNum(int num) { for (int i = 0; i < LvNum.Length; i++) if (LvNum[i] == num) return i; return -1; }
     static void LvKey(string key)
@@ -680,7 +684,7 @@ internal static class MrDesktopLauncher
     static void SendRemote(string key)
     {
         if (key == "UI.WatchTV") DispatchEventName("UI.WatchTV"); else DispatchRemoteKey(key); try { LvKey(key); } catch (Exception lex) { Log("LIVE key error " + lex.Message); }
-        if (StatusLabel != null) StatusLabel.Text = "Sent: " + key + "   " + DateTime.Now.ToString("h:mm:ss tt");
+        if (StatusLabel != null && key != "record" && key != "recordings") StatusLabel.Text = (RecProc != null ? "[REC] " : "") + "Sent: " + key + "   " + DateTime.Now.ToString("h:mm:ss tt");
         if (ViewPanel != null) ViewPanel.Focus();
     }
 
@@ -700,7 +704,13 @@ internal static class MrDesktopLauncher
             case Keys.PageUp: return "channelup";
             case Keys.PageDown: return "channeldown";
             case Keys.O: return "options";
+        case Keys.R: return "record";
+        case Keys.D: return "recordings";
             case Keys.E: return "UI.WatchTV";
+            case Keys.P: case Keys.Space: return "mr-pause";
+            case Keys.F9: case Keys.Add: case Keys.Oemplus: return "mr-volup";
+            case Keys.F8: case Keys.Subtract: case Keys.OemMinus: return "mr-voldown";
+            case Keys.F10: return "mr-mute";
         }
         if (k >= Keys.D0 && k <= Keys.D9) return ((int)(k - Keys.D0)).ToString();
         if (k >= Keys.NumPad0 && k <= Keys.NumPad9) return ((int)(k - Keys.NumPad0)).ToString();
@@ -714,7 +724,7 @@ internal static class MrDesktopLauncher
         b.SetBounds(x, y, 118, 34);
         b.FlatStyle = FlatStyle.System;
         b.TabStop = false;
-        b.Click += delegate(object s, EventArgs e) { SendRemote((string)((Button)s).Tag); };
+        b.Click += delegate(object s, EventArgs e) { string bk = (string)((Button)s).Tag; if (bk == "record") RecToggle(); else if (bk == "recordings") RecShowList(); else SendRemote(bk); };
         y += 40;
         return b;
     }
@@ -740,7 +750,7 @@ internal static class MrDesktopLauncher
         bar.BackColor = Color.FromArgb(32, 32, 32);
         ViewForm.Controls.Add(bar);
         int y = 10;
-        string[,] btns = new string[,] { { "Guide (G)", "guide" }, { "Menu (M)", "menu" }, { "Up", "up" }, { "Down", "down" }, { "Left", "left" }, { "Right", "right" }, { "OK (Enter)", "enter" }, { "Back (Esc)", "back" }, { "Info (I)", "info" }, { "Ch + (PgUp)", "channelup" }, { "Ch - (PgDn)", "channeldown" }, { "Exit to TV", "UI.WatchTV" } };
+        string[,] btns = new string[,] { { "Guide (G)", "guide" }, { "Menu (M)", "menu" }, { "Up", "up" }, { "Down", "down" }, { "Left", "left" }, { "Right", "right" }, { "OK (Enter)", "enter" }, { "Back (Esc)", "back" }, { "Info (I)", "info" }, { "Ch + (PgUp)", "channelup" }, { "Ch - (PgDn)", "channeldown" }, { "Record (R)", "record" }, { "Recordings (D)", "recordings" }, { "Exit to TV", "UI.WatchTV" } };
         for (int i = 0; i < btns.GetLength(0); i++) bar.Controls.Add(MkButton(btns[i, 0], btns[i, 1], 11, ref y));
 
         StatusLabel = new Label();
@@ -763,7 +773,10 @@ internal static class MrDesktopLauncher
         ViewForm.KeyDown += delegate(object s, KeyEventArgs e)
         {
             string key = MapKey(e.KeyCode);
-            if (key != null) { SendRemote(key); e.Handled = true; e.SuppressKeyPress = true; }
+            if (key == "record") { RecToggle(); e.Handled = true; e.SuppressKeyPress = true; }
+            else if (key != null && key.StartsWith("mr-")) { MrControl(key); e.Handled = true; e.SuppressKeyPress = true; }
+            else if (key == "recordings") { RecShowList(); e.Handled = true; e.SuppressKeyPress = true; }
+            else if (key != null) { SendRemote(key); e.Handled = true; e.SuppressKeyPress = true; }
         };
         ViewPanel.MouseDown += delegate(object s, MouseEventArgs e) { ViewPanel.Focus(); if (e.Button == MouseButtons.Left) SendRemote("enter"); };
         ViewPanel.MouseWheel += delegate(object s, MouseEventArgs e) { SendRemote(e.Delta > 0 ? "up" : "down"); };
@@ -773,15 +786,15 @@ internal static class MrDesktopLauncher
         tmr.Interval = 500;
         tmr.Tick += delegate(object s, EventArgs e)
         {
-            DrainNative();
+            if (Environment.GetEnvironmentVariable("MR_NATIVE_LOG") != null) DrainNative();
             InjectKeys();
             IntPtr h = FindClientWnd();
             if (h != IntPtr.Zero && IsWindowVisible(h)) ShowWindow(h, 0);
             if (!client.IsAlive) { Log("INTERACTIVE client thread ended"); ViewForm.Close(); }
         };
         tmr.Start();
-        ViewForm.Shown += delegate(object s, EventArgs e) { ViewPanel.Focus(); Log("INTERACTIVE window shown"); LvLoad(); LvTune(0, "startup"); };
-        ViewForm.FormClosed += delegate(object s, FormClosedEventArgs e) { LvStop(); Log("INTERACTIVE form closed"); };
+        ViewForm.Shown += delegate(object s, EventArgs e) { ViewPanel.Focus(); Log("INTERACTIVE window shown"); LvLoad(); MrVideo.Logger = delegate(string m) { Log(m); }; MrVideo.FfmpegPath = LvFfmpeg; MrVideo.UrlToIndex = LvUrlIndex; MrVideo.OnTuned = LvClientTuned; MrVideo.Start(ViewPanel); };
+        ViewForm.FormClosed += delegate(object s, FormClosedEventArgs e) { RecStop("window closed"); MrVideo.StopAll(); Log("INTERACTIVE form closed"); };
         Application.Run(ViewForm);
     }
 
@@ -800,4 +813,106 @@ internal static class MrDesktopLauncher
         catch (Exception ex) { Log("INPROCDISPATCH event " + name + " ERR " + ex.Message); }
     }
 
+
+    // ---- DVR recording (ffmpeg -c copy of the tuned channel's HLS stream) ----
+    static string LvFfmpeg = null; static Process RecProc = null; static string RecFile = null; static DateTime RecStart; static int RecChan = 0;
+    static string FindTool(string exe)
+    {
+        var c = new List<string>();
+        string path = Environment.GetEnvironmentVariable("PATH") ?? "";
+        foreach (string d in path.Split(';')) if (d.Trim().Length > 0) c.Add(Path.Combine(d.Trim().Trim('"'), exe));
+        string up = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        string la = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        c.Add(Path.Combine(Root, "ffmpeg\\" + exe)); c.Add(Path.Combine(Root, exe));
+        c.Add(Path.Combine(up, @"Desktop\kmttg_v2.9.5-l\ffmpeg\" + exe));
+        c.Add(Path.Combine(up, @"Documents\GitHub\FeedFetcher\bin\" + exe));
+        c.Add(Path.Combine(la, @"Microsoft\WinGet\Links\" + exe));
+        c.Add(@"C:\ffmpeg\bin\" + exe); c.Add(@"C:\Program Files\ffmpeg\bin\" + exe);
+        try { foreach (string d in Directory.GetDirectories(Path.Combine(up, @"Desktop\New folder (2)\Root\Program Files"), "net.downloadhelper*", SearchOption.AllDirectories)) c.Add(Path.Combine(d, @"converter\build\win\64\" + exe)); } catch { }
+        foreach (string f in c) { try { if (File.Exists(f)) return f; } catch { } }
+        return null;
+    }
+    static string SafeName(string s) { var sb = new StringBuilder(); foreach (char ch in s ?? "") sb.Append(char.IsLetterOrDigit(ch) ? ch : '_'); string r = sb.ToString().Trim('_'); return r.Length > 60 ? r.Substring(0, 60) : (r.Length == 0 ? "untitled" : r); }
+    static string RecNowTitle(int i)
+    {
+        try { DateTime now = DateTime.UtcNow; foreach (string s in LvProgs[i].Split(';')) { string[] f = s.Split('~'); if (f.Length < 3) continue;
+            DateTime st = DateTime.ParseExact(f[0].Substring(0, 14), "yyyyMMddHHmmss", System.Globalization.CultureInfo.InvariantCulture);
+            DateTime en = DateTime.ParseExact(f[1].Substring(0, 14), "yyyyMMddHHmmss", System.Globalization.CultureInfo.InvariantCulture);
+            if (st <= now && now < en) return f[2]; } } catch { }
+        return LvName.Length > i ? LvName[i] : "recording";
+    }
+    static void RecStatus(string s) { if (StatusLabel != null) StatusLabel.Text = s; }
+    static void MrControl(string key)
+    {
+        string m = key == "mr-pause" ? MrVideo.TogglePause() : key == "mr-mute" ? MrVideo.ToggleMute() : MrVideo.ChangeVolume(key == "mr-volup" ? 10 : -10);
+        if (StatusLabel != null) StatusLabel.Text = m;
+    }
+    static void RecToggle()
+    {
+        if (RecProc != null && !RecProc.HasExited) { RecStop("record pressed again"); return; }
+        if (RecProc != null) RecStop("previous ffmpeg exited");
+        if (LvFfmpeg == null) LvFfmpeg = FindTool("ffmpeg.exe");
+        if (LvFfmpeg == null) { RecStatus("Record: ffmpeg.exe not found"); Log("REC ffmpeg.exe not found"); return; }
+        if (LvName.Length == 0) { RecStatus("Record: no channels loaded"); return; }
+        int i = LvPlaying(); RecChan = i;
+        string dir = Path.Combine(Root, "recordings"); Directory.CreateDirectory(dir);
+        RecStart = DateTime.Now;
+        RecFile = Path.Combine(dir, LvNum[i] + "_" + SafeName(RecNowTitle(i)) + "_" + RecStart.ToString("yyyyMMdd-HHmmss") + ".ts");
+        var psi = new ProcessStartInfo(LvFfmpeg, "-hide_banner -loglevel warning -y -i \"" + LvUrl[i] + "\" -c copy -f mpegts \"" + RecFile + "\"");
+        psi.UseShellExecute = false; psi.RedirectStandardInput = true; psi.RedirectStandardError = true; psi.CreateNoWindow = true;
+        psi.WorkingDirectory = dir;
+        RecProc = Process.Start(psi);
+        RecProc.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e) { if (e.Data != null) Log("REC ffmpeg: " + e.Data); };
+        RecProc.BeginErrorReadLine();
+        Log("REC start ch " + LvNum[i] + " " + LvName[i] + " -> " + RecFile);
+        if (ViewForm != null) ViewForm.Text = "[REC] Mediaroom Desktop - " + LvNum[i] + " " + LvName[i];
+        RecStatus("[REC] " + LvNum[i] + " " + RecNowTitle(i) + "  (R to stop)");
+    }
+    static void RecStop(string why)
+    {
+        if (RecProc == null) return;
+        Process p = RecProc; RecProc = null;
+        if (why != "window closed") { string f0 = RecFile; DateTime st0 = RecStart; ThreadPool.QueueUserWorkItem(delegate { RecFinish(p, why, f0, st0); }); return; }
+        RecFinish(p, why, RecFile, RecStart);
+    }
+    static void RecFinish(Process p, string why, string RecFile, DateTime RecStart)
+    {
+        try {
+            if (!p.HasExited) {
+                try { p.StandardInput.Write('q'); p.StandardInput.Flush(); p.StandardInput.Close(); } catch { }
+                if (!p.WaitForExit(8000)) { Log("REC ffmpeg did not exit after q; closing"); p.Kill(); p.WaitForExit(2000); }
+            }
+        } catch (Exception ex) { Log("REC stop error " + ex.Message); }
+        long len = 0; try { if (RecFile != null && File.Exists(RecFile)) len = new FileInfo(RecFile).Length; } catch { }
+        Log("REC stop (" + why + ") " + RecFile + " bytes=" + len + " seconds=" + (int)(DateTime.Now - RecStart).TotalSeconds);
+        if (ViewForm != null) ViewForm.Text = "Mediaroom Desktop";
+        RecStatus("Saved recording (" + (len / 1024) + " KB): " + Path.GetFileName(RecFile ?? ""));
+    }
+    static void RecShowList()
+    {
+        string dir = Path.Combine(Root, "recordings"); Directory.CreateDirectory(dir);
+        var files = new List<string>(Directory.GetFiles(dir, "*.ts"));
+        files.Sort((a, b) => File.GetLastWriteTime(b).CompareTo(File.GetLastWriteTime(a)));
+        var f = new Form(); f.Text = "Recordings - " + dir; f.Size = new Size(720, 420); f.StartPosition = FormStartPosition.CenterParent;
+        var lb = new ListBox(); lb.Dock = DockStyle.Fill; lb.Font = new Font("Segoe UI", 10);
+        foreach (string x in files) lb.Items.Add(Path.GetFileName(x) + "   (" + (new FileInfo(x).Length / 1024) + " KB, " + File.GetLastWriteTime(x).ToString("g") + ")");
+        if (files.Count == 0) lb.Items.Add("(no recordings yet - press R to record the current channel)");
+        Action play = delegate {
+            if (lb.SelectedIndex < 0 || lb.SelectedIndex >= files.Count) return;
+            string fp = files[lb.SelectedIndex];
+            if (LvFfplay == null) LvFfplay = FindTool("ffplay.exe");
+            if (LvFfplay == null) { System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + fp + "\""); return; }
+            var psi = new ProcessStartInfo(LvFfplay, "-hide_banner -loglevel error -window_title \"Recording - " + Path.GetFileName(fp) + "\" -x 854 -y 480 \"" + fp + "\"");
+            Process.Start(psi); Log("REC play " + fp);
+        };
+        lb.DoubleClick += delegate(object s, EventArgs e) { play(); };
+        var bp = new Button(); bp.Text = "Play"; bp.Dock = DockStyle.Bottom; bp.Height = 32; bp.Click += delegate(object s, EventArgs e) { play(); };
+        var bo = new Button(); bo.Text = "Open recordings folder"; bo.Dock = DockStyle.Bottom; bo.Height = 32; bo.Click += delegate(object s, EventArgs e) { System.Diagnostics.Process.Start("explorer.exe", "\"" + dir + "\""); };
+        f.Controls.Add(lb); f.Controls.Add(bp); f.Controls.Add(bo);
+        f.KeyPreview = true; f.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) f.Close(); if (e.KeyCode == Keys.Enter) play(); };
+        Log("REC list " + files.Count + " recordings");
+        f.Show(ViewForm);
+    }
+
 }
+

@@ -8,7 +8,7 @@ using System.Threading;
 using System.Security.Cryptography;
 using System.Collections.Generic;
 
-class MrMockServer {
+partial class MrMockServer {
   static string Root, LogPath, Mode;
   static int Count = 0;
   static object L = new object();
@@ -113,33 +113,37 @@ class MrMockServer {
   static string[] ChannelsDefault = { "ESPN", "USA Network", "TNT", "BET", "HBO", "CNN", "TBS", "AMC", "Bravo", "Discovery Channel", "Travel Channel", "History", "Comedy Central", "Animal Planet", "Food Network", "HGTV", "Cartoon Network", "Nickelodeon", "Disney Channel", "Fox News", "MSNBC", "CNBC", "FX", "A&E", "Lifetime", "TLC", "Syfy", "Spike", "MTV", "VH1" };
   static string[] Channels = ChannelsDefault;
   static int[] ChanNums = null;
+  static string[] ChanUrls = null;
   static int ChanNum(int i) { return (ChanNums != null && i < ChanNums.Length) ? ChanNums[i] : i + 1; }
   static void LoadLineup() {
     try {
       string lp = Path.Combine(Root, "feeds\\lineup.txt");
       if (!File.Exists(lp)) return;
-      var names = new List<string>(); var nums = new List<int>();
+      var names = new List<string>(); var nums = new List<int>(); var urls = new List<string>();
       foreach (string line in File.ReadAllLines(lp, Encoding.UTF8)) {
         string[] f = line.Split('|');
         if (f.Length < 5 || f[0] == "pos") continue;
         int n; if (!int.TryParse(f[1], out n)) n = names.Count + 1;
-        names.Add(f[2]); nums.Add(n);
+        names.Add(f[2]); nums.Add(n); urls.Add(f[4]);
       }
-      if (names.Count > 0) { Channels = names.ToArray(); ChanNums = nums.ToArray(); }
+      if (names.Count > 0) { Channels = names.ToArray(); ChanNums = nums.ToArray(); ChanUrls = urls.ToArray(); }
       File.AppendAllText(Path.Combine(Root, "mock-server.log"), "lineup: " + Channels.Length + " channels from feeds\\lineup.txt" + Environment.NewLine);
     } catch (Exception ex) { File.AppendAllText(Path.Combine(Root, "mock-server.log"), "lineup load failed: " + ex.Message + Environment.NewLine); }
-  }  static Guid ChanGuid(int i) { return new Guid(string.Format("cccccccc-0000-0000-0000-{0:x12}", i + 1)); }
+  }  static Guid ChanGuid(int i) { return new Guid(i + 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0); } // matches listings slab station ids
   static Guid SvcGuid(int i) { return new Guid(string.Format("eeeeeeee-0000-0000-0000-{0:x12}", i + 1)); }
   static string ChannelMapXml() {
     var sb = new StringBuilder("<channelmap name=\"MockMap\">");
     for (int i = 0; i < Channels.Length; i++) sb.Append("<channel tunerPosition=\"" + ChanNum(i) + "\" mdID=\"" + ChanGuid(i) + "\" />");
     return sb.Append("</channelmap>").ToString();
   }
+  static string SvcUrl(int i) { return (ChanUrls != null && i < ChanUrls.Length && !string.IsNullOrEmpty(ChanUrls[i])) ? ChanUrls[i] : ("http://127.0.0.1:18080/stream/" + ChanNum(i) + ".m3u8"); }
   static string MediaDescXml() {
     var sb = new StringBuilder("<MediaDescriptions>");
     for (int i = 0; i < Channels.Length; i++) {
       sb.Append("<MediaDescription name=\"" + ChanGuid(i) + "\"><Channel id=\"" + ChanGuid(i) + "\" c=\"" + ChanNum(i) + "\" />");
-      sb.Append("<ServiceCollection id=\"" + new Guid(string.Format("dddddddd-0000-0000-0000-{0:x12}", i + 1)) + "\" name=\"" + System.Security.SecurityElement.Escape(Channels[i]) + "\" isHD=\"false\" /></MediaDescription>");
+      sb.Append("<ServiceCollection id=\"" + new Guid(string.Format("dddddddd-0000-0000-0000-{0:x12}", i + 1)) + "\" name=\"" + System.Security.SecurityElement.Escape(Channels[i]) + "\" isHD=\"false\"><ServiceCollectionService serviceId=\"" + SvcGuid(i) + "\" serviceOrder=\"0\" intent=\"FULLSCREEN_PRIMARY\" /><ServiceCollectionService serviceId=\"" + SvcGuid(i) + "\" serviceOrder=\"1\" intent=\"PIP_PRIMARY\" /></ServiceCollection>");
+      sb.Append("<Service id=\"" + SvcGuid(i) + "\" name=\"" + System.Security.SecurityElement.Escape(Channels[i]) + "\" deliveryProfile=\"\" subSystem=\"RAW_UDP\"><data>" + System.Security.SecurityElement.Escape(SvcUrl(i)) + "</data></Service>");
+      sb.Append("</MediaDescription>");
     }
     return sb.Append("</MediaDescriptions>").ToString();
   }
@@ -149,14 +153,16 @@ class MrMockServer {
     var ms = new MemoryStream();
     ms.WriteByte(0x10); ms.WriteByte(0x00);
     ms.WriteByte(0x00); ms.WriteByte(0x00);
-    ms.WriteByte((byte)(Channels.Length >> 8)); ms.WriteByte((byte)(Channels.Length & 0xff));
+    int rc = Channels.Length * 2; ms.WriteByte((byte)(rc >> 8)); ms.WriteByte((byte)(rc & 0xff));
     uint start = 0;
     uint end = (uint)(new DateTime(2036, 1, 1, 0, 0, 0, DateTimeKind.Utc) - new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
     for (int i = 0; i < Channels.Length; i++) {
-      ms.Write(ChanGuid(i).ToByteArray(), 0, 16);
-      ms.WriteByte(0x07);
-      { byte[] d_ = BitConverter.GetBytes(start); Array.Reverse(d_); ms.Write(d_, 0, 4); }
-      { byte[] d_ = BitConverter.GetBytes(end); Array.Reverse(d_); ms.Write(d_, 0, 4); }
+      foreach (Guid rg in new Guid[] { ChanGuid(i), SvcGuid(i) }) {
+        ms.Write(rg.ToByteArray(), 0, 16);
+        ms.WriteByte(0x1f);
+        { byte[] d_ = BitConverter.GetBytes(start); Array.Reverse(d_); ms.Write(d_, 0, 4); }
+        { byte[] d_ = BitConverter.GetBytes(end); Array.Reverse(d_); ms.Write(d_, 0, 4); }
+      }
     }
     return ms.ToArray();
   }
@@ -190,7 +196,7 @@ class MrMockServer {
       return Envelope("<GetMediaDescriptionsTypeResponse xmlns=\"Microsoft.TV2.MD\"><GetMediaDescriptionsTypeResult>" + System.Security.SecurityElement.Escape(md) + "</GetMediaDescriptionsTypeResult></GetMediaDescriptionsTypeResponse>");
     }
     if (a.Contains("GetListingsInBackground"))
-      return Envelope("<GetListingsInBackgroundResponse xmlns=\"Microsoft.TV2.MD\"><catalog version=\"1\"><entries></entries></catalog></GetListingsInBackgroundResponse>");
+      return Envelope("<GetListingsInBackgroundResponse xmlns=\"Microsoft.TV2.MD\">" + ListingsCatalog() + "</GetListingsInBackgroundResponse>");
     if (a.Contains("GetHeaderXML")) {
       string hp = Path.Combine(Root, "feeds\\Header.xml");
       string hx = File.Exists(hp) ? File.ReadAllText(hp) : "";
@@ -377,6 +383,7 @@ class MrMockServer {
 
       string respText; int status = 200; string reason = "OK"; string extra = ""; byte[] rb; byte[] binResp = null;
       string path = lines[0].Split(' ')[1];
+      if (path.StartsWith("/listings/", StringComparison.OrdinalIgnoreCase)) { ServeListings(ns, path); return; }
       if (treq != null && Mode == "auth") {
         byte[] k2; string tr = IssueTicket(treq, sb, out k2);
         extra = "x-tv2-auth-ticketResp: " + tr + "\r\n";

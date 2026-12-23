@@ -1,12 +1,20 @@
+# Generated local RSA keys and certificates (created automatically by SetupMediaroom.exe)
+auth/
+
+# Runtime logs, recordings, and temporary flags
 *.log
 *.pre-*
 *.err.txt
 *.out.txt
 crashdumps/
+recordings/
 mock-stop*.flag
 hosts.pre-livetv
 Thumbs.db
-auth/*.pem
-auth/*priv*
-auth/keys*.tgz
-auth/pre-fix/
+
+# Downloaded/generated feed cache (refreshed by RefreshLiveFeeds.exe)
+feeds/*.m3u
+feeds/*.xml.gz
+feeds/epg.json
+feeds/mrslab.bin
+feeds/refresh.log
