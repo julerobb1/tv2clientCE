@@ -404,6 +404,7 @@ typedef struct {
     float alpha;
     int nk; rb_kid kids[RB_MAXKID];
     uint32_t flags; int hasTf; float tf[6];
+    int sprFW, sprFH; /* sprite sheet (spinner) frame size from attr sub 28; 0 = not a sheet */
 } rb_obj;
 typedef struct { int used; uint32_t id; BYTE* data; unsigned len, cap; GpBitmap* img; int dirty; unsigned iw, ih; } rb_tex;
 static rb_obj g_obj[RB_MAXOBJ];
@@ -433,8 +434,12 @@ static void rb_tex_append(rb_tex* t, const BYTE* p, unsigned n) {
 static uint32_t rd32(const BYTE* b, unsigned o) { uint32_t v; memcpy(&v, b + o, 4); return v; }
 static float rdf(const BYTE* b, unsigned o) { float v; memcpy(&v, b + o, 4); return v; }
 
+static void rb_delkid(rb_obj* p, uint32_t c);
 static void rb_addkid(rb_obj* p, uint32_t c, uint32_t z) {
     for (int i = 0; i < p->nk; i++) if (p->kids[i].id == c) { p->kids[i].z = z; return; }
+    /* a visual has one parent: re-adding it elsewhere moves it (otherwise stale links keep e.g. the
+       channel-info progress bar on screen after the banner is dismissed) */
+    for (int i = 0; i < RB_MAXOBJ; i++) if (g_obj[i].used && &g_obj[i] != p) rb_delkid(&g_obj[i], c);
     if (p->nk < RB_MAXKID) { p->kids[p->nk].id = c; p->kids[p->nk].z = z; p->nk++; }
 }
 static void rb_delkid(rb_obj* p, uint32_t c) {
@@ -539,6 +544,7 @@ static void rb_decode(const BYTE* b, unsigned n, LONG batch) {
             case 17: ob->hasTex = 1; ob->tex = rd32(b, p); break;
             case 16: ob->alpha = rdf(b, p); break;
             case 21: ob->flags = rd32(b, p); break;
+            case 28: if (size >= 20) { ob->sprFW = (int)rd32(b, p + 12); ob->sprFH = (int)rd32(b, p + 16); logf_("   RENDER spritesheet visual %u sheet %ux%u frame %dx%d", id, rd32(b, p + 4), rd32(b, p + 8), ob->sprFW, ob->sprFH); } break;
             case 20: {
                 ob->hasTf = 0;
                 for (unsigned q2 = p; q2 + 4 <= p + size; q2 += 4) {
@@ -619,6 +625,7 @@ static void rb_blit(GpGraphics* g, GpImage* img, float dx, float dy, float dw, f
         GdipDisposeImageAttributes(ia);
     }
 }
+static int g_anim_seen = 0;
 static void rb_draw(GpGraphics* g, rb_obj* o, int depth, float palpha) {
     if (!o || depth > 40) return;
     for (int pi = 0; pi < depth && pi < 64; pi++) if (g_rbpath[pi] == o) { static LONG cyc; if (InterlockedIncrement(&cyc) < 20) logf_("   RENDER cycle skipped obj %u at depth %d", o->id, depth); return; }
@@ -641,6 +648,15 @@ static void rb_draw(GpGraphics* g, rb_obj* o, int depth, float palpha) {
                 if (t->img) {
                     int sw = t->iw, sh = t->ih, sx = 0, sy = 0;
                     if (t->ih > 0 && t->iw >= t->ih * 4 && t->iw % t->ih == 0) { sw = t->ih; }  /* sprite strip (spinner): first frame */
+                    if (o->sprFW > 0 && o->sprFH > 0 && (int)t->iw >= o->sprFW && (int)t->ih >= o->sprFH) {
+                        /* sprite sheet: the client never sends frame updates, the engine animates it on a timer */
+                        int cols = (int)t->iw / o->sprFW, rows = (int)t->ih / o->sprFH; int nf = cols * rows;
+                        if (nf > 1) {
+                            int fi = (int)((GetTickCount() / 80) % (DWORD)nf); /* ~12.5 fps */
+                            sx = (fi % cols) * o->sprFW; sy = (fi / cols) * o->sprFH; sw = o->sprFW; sh = o->sprFH;
+                            g_anim_seen = 1;
+                        }
+                    }
                     rb_blit(g, t->img, (float)o->x, (float)o->y, (float)o->w, (float)o->h, (float)sx, (float)sy, (float)sw, (float)sh, alpha);
                     if (g_rblog) logf_("   RENDER draw tex %u at %d,%d %dx%d", t->id, o->x, o->y, o->w, o->h);
                 }
@@ -684,7 +700,8 @@ static void rb_present_window(void) {
     }
     ReleaseDC(w, dc);
 }
-static DWORD WINAPI rb_present_thread(LPVOID p) { for (;;) { Sleep(mr_compositor_alive() ? 1000 : 250); EnterCriticalSection(&g_rbcs); rb_present(); LeaveCriticalSection(&g_rbcs); } return 0; }
+static int g_anim_active = 0; static void rb_redraw(void);
+static DWORD WINAPI rb_present_thread(LPVOID p) { for (;;) { Sleep(g_anim_active ? 80 : (mr_compositor_alive() ? 1000 : 250)); EnterCriticalSection(&g_rbcs); if (g_anim_active) rb_redraw(); else rb_present(); LeaveCriticalSection(&g_rbcs); } return 0; }
 
 static int rb_png_clsid(CLSID* c) {
     UINT n = 0, sz = 0; GdipGetImageEncodersSize(&n, &sz); if (!sz) return 0;
@@ -712,9 +729,25 @@ static void rb_init(void) {
     g_rbinit = 1;
     CreateThread(NULL, 0, rb_present_thread, NULL, 0, NULL);
 }
+/* re-render the current scene (no new batch) so timer-driven sprite sheets advance */
+static void rb_redraw(void) {
+    if (!g_rbinit) return;
+    g_anim_seen = 0;
+    if (!g_frame) GdipCreateBitmapFromScan0(1280, 720, 0, 0x26200A, NULL, &g_frame); /* reuse: no alloc/free per tick */
+    GpGraphics* g = NULL;
+    if (g_frame && GdipGetImageGraphicsContext(g_frame, &g) == 0) {
+        GdipGraphicsClear(g, 0x00000000);
+        rb_draw(g, rb_get(1), 0, 1.0f);
+        GdipDeleteGraphics(g);
+    }
+    g_anim_active = g_anim_seen;
+    rb_present();
+}
+
 static void rb_endbatch(uint64_t a, uint64_t b, LONG batch) {
     rb_init();
     EnterCriticalSection(&g_rbcs);
+    g_anim_seen = 0;
     if (a && b < 8000000) rb_decode((const BYTE*)a, (unsigned)b, batch);
     if (g_frame) GdipDisposeImage(g_frame);
     g_frame = NULL;
@@ -727,6 +760,7 @@ static void rb_endbatch(uint64_t a, uint64_t b, LONG batch) {
     }
     LONG f = InterlockedIncrement(&g_frames);
     if (g_saveframes) rb_save(f);
+    g_anim_active = g_anim_seen;
     rb_present();
     if (g_rblog) logf_("   RENDER frame %ld", f);
     LeaveCriticalSection(&g_rbcs);
@@ -878,8 +912,14 @@ static BCRYPT_KEY_HANDLE loadkey_(const char* name, LPCWSTR type) {
     free(b); return st == 0 ? k : NULL;
 }
 static void sha1_(const uint8_t* m, uint32_t n, uint8_t out[20]) {
-    BCRYPT_ALG_HANDLE a; BCryptOpenAlgorithmProvider(&a, BCRYPT_SHA1_ALGORITHM, NULL, 0);
-    BCryptHash(a, NULL, 0, (PUCHAR)m, n, out, 20); BCryptCloseAlgorithmProvider(a, 0);
+    BCRYPT_ALG_HANDLE a = NULL;
+    BCRYPT_HASH_HANDLE h = NULL;
+    BCryptOpenAlgorithmProvider(&a, BCRYPT_SHA1_ALGORITHM, NULL, 0);
+    BCryptCreateHash(a, &h, NULL, 0, NULL, 0, 0);
+    BCryptHashData(h, (PUCHAR)m, n, 0);
+    BCryptFinishHash(h, out, 20, 0);
+    if (h) BCryptDestroyHash(h);
+    if (a) BCryptCloseAlgorithmProvider(a, 0);
 }
 static int aes_ecb_block(const uint8_t* key, uint32_t klen, const uint8_t in[16], uint8_t out[16]) {
     BCRYPT_ALG_HANDLE a; BCRYPT_KEY_HANDLE k; DWORD cb = 0;

@@ -21,4 +21,14 @@ echo Building MrMockServer.exe ...
 echo Building MrDesktopLauncher.exe ...
 "%CSC%" /nologo /optimize+ /target:winexe /r:System.Windows.Forms.dll /r:System.Drawing.dll /out:MrDesktopLauncher.exe src\MrDesktopLauncher.cs src\MrVideo.cs || exit /b 1
 
-echo All C# executables built cleanly.
+where gcc >nul 2>&1
+if errorlevel 1 (
+  echo gcc not found on PATH; keeping the existing MrD3D9Presenter.dll and MrPathRedirect.dll.
+  goto :done
+)
+echo Building MrD3D9Presenter.dll ...
+gcc -shared -O2 -o MrD3D9Presenter.dll src\mr_d3d9.c -ld3d9 || exit /b 1
+echo Building MrPathRedirect.dll ...
+gcc -shared -O2 -static-libgcc -o MrPathRedirect.dll src\mr_pathredir.c src\minhook\src\buffer.c src\minhook\src\hook.c src\minhook\src\trampoline.c src\minhook\src\hde\hde64.c -Isrc\minhook\include -Isrc\minhook\src -Isrc || exit /b 1
+:done
+echo All executables built cleanly.
