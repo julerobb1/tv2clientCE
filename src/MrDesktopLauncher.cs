@@ -250,7 +250,16 @@ internal static class MrDesktopLauncher
                     Log("DIRECTNAV " + mn + " -> " + (rr == null ? "null" : rr.GetType().Name));
                     return;
                 }
-                if (kaf != null) ev = kaf.Invoke(null, new object[] { key, "remote" });
+                int dg;
+                MethodInfo kae = kT == null ? null : kT.GetMethod("ae", BindingFlags.Public | BindingFlags.Static, null, new Type[] { typeof(string), typeof(string) }, null);
+                if (key.Length == 1 && int.TryParse(key, out dg))
+                {
+                    // Digits must arrive as keypress "raw" (ch=<digit>); a keydown named "1" is ignored by channel entry.
+                    if (kae != null) ev = kae.Invoke(null, new object[] { key, "remote" });
+                    else ev = ctor.Invoke(new object[] { "keypress", new string[] { "key", "raw", "ch", key, "__source__", "remote" } });
+                    Log("DIGIT keypress raw ch=" + key);
+                }
+                else if (kaf != null) ev = kaf.Invoke(null, new object[] { key, "remote" });
                 else ev = ctor.Invoke(new object[] { "keydown", new string[] { "key", key, "__source__", "remote" } });
                 Log("EVTTYPE " + ev.GetType().FullName);
                 k.Invoke(null, new object[] { ev });

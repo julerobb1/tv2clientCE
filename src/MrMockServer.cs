@@ -166,6 +166,29 @@ partial class MrMockServer {
     }
     return ms.ToArray();
   }
+  // Device values: point Main Menu > Search (navigation target "search") at the local MPF app.
+  static string DeviceValuesXml() {
+    string map = "<mappings><target name=\"search\" location=\"page:http://127.0.0.1:18080/apps/hello.xml\"/></mappings>";
+    return "<DeviceValue Key=\"NavigationTargetMappingFile\" Value=\"" + System.Security.SecurityElement.Escape(map) + "\" />";
+  }
+  // Serve local MPF app pages from the apps\ folder next to the server.
+  static void ServeApp(NetworkStream ns, string path) {
+    string rel = path.Substring("/apps/".Length);
+    int q = rel.IndexOf('?'); if (q >= 0) rel = rel.Substring(0, q);
+    rel = Uri.UnescapeDataString(rel).Replace('/', '\\');
+    string dir = Path.GetFullPath(Path.Combine(Root, "apps"));
+    string file = Path.GetFullPath(Path.Combine(dir, rel));
+    int status = 200; string ctype = "application/vnd.microsoft-tvui+xml"; byte[] body;
+    if (rel.Contains("..") || !file.StartsWith(dir, StringComparison.OrdinalIgnoreCase) || !File.Exists(file)) {
+      status = 404; ctype = "text/plain"; body = Encoding.ASCII.GetBytes("app not found");
+    } else {
+      body = File.ReadAllBytes(file);
+      if (file.EndsWith(".js", StringComparison.OrdinalIgnoreCase)) ctype = "application/javascript";
+    }
+    byte[] h = Encoding.ASCII.GetBytes("HTTP/1.1 " + status + (status == 200 ? " OK" : " Not Found") + "\r\nContent-Type: " + ctype + "\r\nContent-Length: " + body.Length + "\r\nConnection: close\r\n\r\n");
+    ns.Write(h, 0, h.Length); ns.Write(body, 0, body.Length); ns.Flush();
+    Log("APP " + status + " " + path + " -> " + file + " (" + body.Length + " bytes, " + ctype + ")");
+  }
   static string SoapResp(string path, string soapAction, out byte[] bin) {
     bin = null;
     string a = soapAction ?? "";
@@ -203,9 +226,9 @@ partial class MrMockServer {
       return Envelope("<GetHeaderXML_x0028_Versioned_x0029_Response xmlns=\"Microsoft.TV2.MD\"><GetHeaderXML_x0028_Versioned_x0029_Result>" + hx + "</GetHeaderXML_x0028_Versioned_x0029_Result></GetHeaderXML_x0028_Versioned_x0029_Response>");
     }
     if (a.Contains("GetAllDeviceValues"))
-      return Envelope("<GetAllDeviceValuesResponse xmlns=\"http://www.microsoft.com/tv2/userstore\"><GetAllDeviceValuesResult /></GetAllDeviceValuesResponse>");
+      return Envelope("<GetAllDeviceValuesResponse xmlns=\"http://www.microsoft.com/tv2/userstore\"><GetAllDeviceValuesResult>" + DeviceValuesXml() + "</GetAllDeviceValuesResult></GetAllDeviceValuesResponse>");
     if (a.Contains("GetDeviceValues"))
-      return Envelope("<GetDeviceValuesResponse xmlns=\"http://www.microsoft.com/tv2/userstore\"><GetDeviceValuesResult /></GetDeviceValuesResponse>");
+      return Envelope("<GetDeviceValuesResponse xmlns=\"http://www.microsoft.com/tv2/userstore\"><GetDeviceValuesResult>" + DeviceValuesXml() + "</GetDeviceValuesResult></GetDeviceValuesResponse>");
     if (a.Contains("GetSubSystemMap"))
       return Envelope("<GetSubSystemMap_x0028_Versioned_x0029_Response xmlns=\"Microsoft.TV2.MD\"><GetSubSystemMap_x0028_Versioned_x0029_Result>" +
         "<SubSystem name=\"channelmap\"><SubSystemData xsi:type=\"GenericSubSystemData\"><data>&lt;channelmap version=\"1\"&gt;&lt;/channelmap&gt;</data></SubSystemData></SubSystem>" +
@@ -384,6 +407,7 @@ partial class MrMockServer {
       string respText; int status = 200; string reason = "OK"; string extra = ""; byte[] rb; byte[] binResp = null;
       string path = lines[0].Split(' ')[1];
       if (path.StartsWith("/listings/", StringComparison.OrdinalIgnoreCase)) { ServeListings(ns, path); return; }
+      if (path.StartsWith("/apps/", StringComparison.OrdinalIgnoreCase)) { ServeApp(ns, path); return; }
       if (treq != null && Mode == "auth") {
         byte[] k2; string tr = IssueTicket(treq, sb, out k2);
         extra = "x-tv2-auth-ticketResp: " + tr + "\r\n";

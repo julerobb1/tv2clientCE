@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<uidescription version="3.0">
+  <MrmlPage id="HelloPage" appid="HelloApp" background="argb(255,0,25,40)">
+    <Text id="Title" left="80" top="50" width="900" height="60" fontstyle="Bold24" foreground="argb(255,255,255,255)">Hello from my Mediaroom app</Text>
+    <Text id="Msg" left="80" top="140" width="900" height="50" fontstyle="Reg20" foreground="argb(255,220,220,220)">Press OK on a button. Press Back to return to TV.</Text>
+    <Button id="BtnHello" class="Button.Menu" left="80" top="230" width="300" height="60" focustarget="true">Say hello
+      <Actions>
+        <Event type="onclick" action="ShowHello"/>
+      </Actions>
+    </Button>
+    <Button id="BtnExit" class="Button.Menu" left="80" top="310" width="300" height="60">Back to TV
+      <Actions>
+        <Event type="onclick" action="GoTV"/>
+      </Actions>
+    </Button>
+    <Actions>
+      <Action name="ShowHello" type="set" target="Msg" property="text" data="Hello, Julian!"/>
+      <Action name="GoTV" type="navigate" data="channeltv"/>
+      <Event type="onkey:back" action="GoTV"/>
+    </Actions>
+  </MrmlPage>
+</uidescription>

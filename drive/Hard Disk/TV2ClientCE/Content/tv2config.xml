@@ -1,5 +1,5 @@
 ﻿<ClientConfig>
-   <CmdLine>-diskreserve 40000 -disablesubtitles -EnterButtonForOptions -enablepipprogressbar -allowdeviceidoverhttp -teardownpicture -disabledolbytb11 -supportmanualdisasterrecovery -disableskipswhennotricks 1 -servicesubstitutionmaxage 6:00 -requiresecurepf true -disableadpostmix -NodeInactivityTimeout 22 -vodappchanneloptional -watchipaddresschange 120000 -peekdismisstimeout 15000</CmdLine>
+   <CmdLine>-diskreserve 40000 -disablesubtitles -EnterButtonForOptions -enablepipprogressbar -allowdeviceidoverhttp -teardownpicture -disabledolbytb11 -supportmanualdisasterrecovery -disableskipswhennotricks 1 -servicesubstitutionmaxage 6:00 -requiresecurepf false -disableadpostmix -NodeInactivityTimeout 22 -vodappchanneloptional -watchipaddresschange 120000 -peekdismisstimeout 15000</CmdLine>
    <EnableOnNowGuide>FALSE</EnableOnNowGuide>
    <BootstrapTimeoutParameters>
       <BootstrapTimeoutDiscoveryRetryStage>7</BootstrapTimeoutDiscoveryRetryStage>
